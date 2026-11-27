@@ -127,6 +127,7 @@ class FacexCierreDiario {
 				this._open_general({
 					desde: q.desde || this.ctx.today, hasta: q.hasta || q.desde || this.ctx.today,
 					usuarios: q.usuarios ? String(q.usuarios).split(",").filter(Boolean) : [],
+					series: q.series ? String(q.series).split(",").filter(Boolean) : [],
 				});
 				return;
 			}
@@ -256,7 +257,9 @@ class FacexCierreDiario {
 	</div>
 
 	${ctx.puede_cierre_general ? `<button type="button" class="cd-general-btn" id="cd-btn-general">
-		<span class="cd-general-ico">📊</span><span>Ir a Cierre Diario General</span><span class="cd-general-arrow">→</span>
+		<span class="cd-general-ico"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><rect x="7" y="12" width="3" height="6" rx="1"/><rect x="12" y="8" width="3" height="10" rx="1"/><rect x="17" y="5" width="3" height="13" rx="1"/></svg></span>
+		<span class="cd-general-txt"><b>Cierre Diario General</b><small>Consolidado por tienda, vendedor y serie de factura</small></span>
+		<span class="cd-general-arrow"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span>
 	</button>` : ""}
 
 	<div id="cd-pending" class="cd-alert ${pend.length ? "cd-alert-warn" : "cd-alert-ok"}">
@@ -285,7 +288,7 @@ class FacexCierreDiario {
 
 		this.$body.find("#cd-btn-new").on("click", () => this._open_new(ctx.today, ctx.user));
 		// Informe gerencial: se abre aquí mismo (vista interna), por defecto el día de hoy.
-		this.$body.find("#cd-btn-general").on("click", () => this._open_general({ desde: ctx.today, hasta: ctx.today, usuarios: [] }));
+		this.$body.find("#cd-btn-general").on("click", () => this._open_general({ desde: ctx.today, hasta: ctx.today, usuarios: [], series: [] }));
 		this.$body.find(".cd-chip").on("click", (e) => {
 			const p = pend[parseInt($(e.currentTarget).data("idx"), 10)];
 			// Día por serie con una sola serie pendiente: directo a esa serie;
@@ -353,7 +356,7 @@ class FacexCierreDiario {
 		this._view = "general";
 		this.doc = null;
 		this.snap = null;
-		this._gen = { desde: f.desde, hasta: f.hasta, usuarios: f.usuarios || [], data: null };
+		this._gen = { desde: f.desde, hasta: f.hasta, usuarios: f.usuarios || [], series: f.series || [], data: null };
 		const ctx = this.ctx;
 		const sel = this._gen.usuarios;
 		this.$body.html(`
@@ -362,7 +365,7 @@ class FacexCierreDiario {
 		<div>
 			<button type="button" class="cd-link" id="cd-btn-back">← Cierres</button>
 			<div class="cd-title">Cierre Diario General</div>
-			<div class="cd-subtitle">${_cd_esc(ctx.company)} · consolidado por tienda / vendedor</div>
+			<div class="cd-subtitle">${_cd_esc(ctx.company)} · consolidado por tienda / vendedor · filtrable por serie de factura</div>
 		</div>
 		<div class="cd-head-actions"><button type="button" class="cd-btn cd-btn-secondary" id="cd-g-pdf">Ver PDF</button><button type="button" class="cd-btn cd-btn-primary" id="cd-g-export">Exportar a Excel</button></div>
 	</div>
@@ -376,6 +379,14 @@ class FacexCierreDiario {
 				<div class="cd-g-users-panel" id="cd-g-users-panel" style="display:none;">
 					<label class="cd-g-all"><input type="checkbox" id="cd-g-users-all"> <b>Todas</b></label>
 					${(ctx.users || []).map((u) => `<label><input type="checkbox" class="cd-g-user" value="${_cd_esc(u.name)}" ${sel.includes(u.name) ? "checked" : ""}> ${_cd_esc(u.full_name || u.name)}</label>`).join("")}
+				</div>
+			</div>
+			<div class="cd-field cd-g-users">
+				<label>Serie de factura</label>
+				<button type="button" class="cd-input cd-g-users-btn" id="cd-g-series-btn"><span id="cd-g-series-txt"></span><span class="cd-g-caret">▾</span></button>
+				<div class="cd-g-users-panel" id="cd-g-series-panel" style="display:none;">
+					<label class="cd-g-all"><input type="checkbox" id="cd-g-series-all"> <b>Todas las series</b></label>
+					<div id="cd-g-series-list"><div class="cd-muted" style="padding:6px 8px;">Cargando…</div></div>
 				</div>
 			</div>
 			<div class="cd-field" style="align-self:end;"><button type="button" class="cd-btn cd-btn-primary" id="cd-g-run">Generar</button></div>
@@ -395,7 +406,7 @@ class FacexCierreDiario {
 			$b.find("#cd-g-users-all").prop("checked", !n);
 		};
 		paintUsers();
-		$b.find("#cd-g-users-btn").on("click", (e) => { e.stopPropagation(); $b.find("#cd-g-users-panel").toggle(); });
+		$b.find("#cd-g-users-btn").on("click", (e) => { e.stopPropagation(); $b.find("#cd-g-series-panel").hide(); $b.find("#cd-g-users-panel").toggle(); });
 		$b.find("#cd-g-users-panel").on("click", (e) => e.stopPropagation());
 		$b.find(".cd-g-user").on("change", () => {
 			this._gen.usuarios = $b.find(".cd-g-user:checked").map((_, el) => el.value).get();
@@ -405,7 +416,38 @@ class FacexCierreDiario {
 			if (e.target.checked) { this._gen.usuarios = []; $b.find(".cd-g-user").prop("checked", false); }
 			paintUsers();
 		});
-		$(document).off("click.cdGenUsers").on("click.cdGenUsers", () => $b.find("#cd-g-users-panel").hide());
+		// Serie de factura (opcional, varias): las opciones salen de las facturas de la compañía.
+		const serieLabel = (s) => ((this._series_opts || []).find((o) => o.serie === s) || {}).label || s;
+		const paintSeries = () => {
+			const n = this._gen.series.length;
+			$b.find("#cd-g-series-txt").text(!n ? "Todas las series" : (n <= 2 ? this._gen.series.map(serieLabel).join(", ") : `${n} series`));
+			$b.find("#cd-g-series-all").prop("checked", !n);
+		};
+		const fillSeries = () => {
+			const opts = this._series_opts || [];
+			$b.find("#cd-g-series-list").html(opts.length
+				? opts.map((o) => `<label><input type="checkbox" class="cd-g-serie" value="${_cd_esc(o.serie)}" ${this._gen.series.includes(o.serie) ? "checked" : ""}> <span class="cd-g-serie-tag">${_cd_esc(o.label)}</span><small class="cd-muted">${o.facturas} fact.</small></label>`).join("")
+				: '<div class="cd-muted" style="padding:6px 8px;">Sin facturas.</div>');
+			paintSeries();
+		};
+		if (this._series_opts) fillSeries();
+		else frappe.call({
+			method: "facex_multi.api.cierre_general.get_series_cierre_general",
+			args: { company: ctx.company },
+			callback: (r) => { this._series_opts = r.message || []; if (this._view === "general") fillSeries(); },
+		});
+		paintSeries();
+		$b.find("#cd-g-series-btn").on("click", (e) => { e.stopPropagation(); $b.find("#cd-g-users-panel").hide(); $b.find("#cd-g-series-panel").toggle(); });
+		$b.find("#cd-g-series-panel").on("click", (e) => e.stopPropagation());
+		$b.find("#cd-g-series-panel").on("change", ".cd-g-serie", () => {
+			this._gen.series = $b.find(".cd-g-serie:checked").map((_, el) => el.value).get();
+			paintSeries();
+		});
+		$b.find("#cd-g-series-all").on("change", (e) => {
+			if (e.target.checked) { this._gen.series = []; $b.find(".cd-g-serie").prop("checked", false); }
+			paintSeries();
+		});
+		$(document).off("click.cdGenUsers").on("click.cdGenUsers", () => $b.find("#cd-g-users-panel, #cd-g-series-panel").hide());
 		this._run_general();
 	}
 
@@ -413,14 +455,14 @@ class FacexCierreDiario {
 		const g = this._gen;
 		g.desde = this.$body.find("#cd-g-desde").val() || this.ctx.today;
 		g.hasta = this.$body.find("#cd-g-hasta").val() || g.desde;
-		this.$body.find("#cd-g-users-panel").hide();
-		const qs = `view=general&desde=${g.desde}&hasta=${g.hasta}${g.usuarios.length ? "&usuarios=" + encodeURIComponent(g.usuarios.join(",")) : ""}`;
+		this.$body.find("#cd-g-users-panel, #cd-g-series-panel").hide();
+		const qs = `view=general&desde=${g.desde}&hasta=${g.hasta}${g.usuarios.length ? "&usuarios=" + encodeURIComponent(g.usuarios.join(",")) : ""}${g.series.length ? "&series=" + encodeURIComponent(g.series.join(",")) : ""}`;
 		history.replaceState(null, "", `/app/facex-cierre?${qs}`);
 		const $out = this.$body.find("#cd-g-out");
 		$out.html(`<div class="cd-empty">Calculando…</div>`);
 		frappe.call({
 			method: "facex_multi.api.cierre_general.get_cierre_general",
-			args: { start_date: g.desde, end_date: g.hasta, usuarios: g.usuarios, company: this.ctx.company },
+			args: { start_date: g.desde, end_date: g.hasta, usuarios: g.usuarios, series: g.series, company: this.ctx.company },
 			callback: (r) => {
 				if (this._view !== "general") return;
 				g.data = r.message;
@@ -442,13 +484,21 @@ class FacexCierreDiario {
 		const num = (v, bold) => `<td class="r ${(v || 0) < 0 ? "cd-g-neg" : ""}">${bold ? `<b>${Q(v)}</b>` : Q(v)}</td>`;
 		const cnt = (v) => `<td class="r"><b>${v || 0}</b></td>`;
 		const name = (r, i, sec) => `<td class="cd-g-name">${_cd_esc(r.nombre)}${r.en_vivo ? ' <span class="cd-g-live" title="Sin cierre presentado: datos en tiempo real">EN VIVO</span>' : ""}${eye(i, sec)}</td>`;
+		// Usuario con más de una serie de venta: un sub-renglón por serie debajo de su total.
+		const subName = (x) => `<td class="cd-g-name cd-g-subname">↳ ${x.serie ? `<span class="cd-g-serie-tag">${_cd_esc(x.nombre)}</span>` : `<span class="cd-muted">${_cd_esc(x.nombre)}</span>`}</td>`;
+		const subs = (r, cells) => (r.sub || []).map((x) => `<tr class="cd-g-subrow">${subName(x)}${cells(x)}</tr>`).join("");
 		const tot = (cells) => `<tr class="cd-g-total">${cells}</tr>`;
 		const box = (t, b, note) => `<div class="cd-g-box"><div class="cd-g-box-title">${t}</div><div class="cd-table-wrap">${b}</div>${note ? `<div class="cd-g-note">${note}</div>` : ""}</div>`;
 
 		let html = `<div class="cd-g-banner">
 			<div><div class="cd-g-h1">CIERRE DIARIO GENERAL</div>
 			<div class="cd-g-range ${multi ? "multi" : ""}">${multi ? "Del " + rango : "Fecha: " + rango}</div></div>
-			<div class="cd-muted">${multi ? "Agrupado por tienda / vendedor" : ""}</div></div>`;
+			<div class="cd-muted">${(data.series_labels || []).length
+				? `Series: ${data.series_labels.map((l) => `<span class="cd-g-serie-tag">${_cd_esc(l)}</span>`).join(" ")}`
+				: (multi ? "Agrupado por tienda / vendedor · todas las series" : "Todas las series")}</div></div>`;
+		if ((data.series_labels || []).length) {
+			html += `<div class="cd-g-note" style="margin:-6px 0 10px;">Con filtro de serie, los gastos solo incluyen los cierres presentados por esa serie; los de un cierre «Todas las series» no se reparten.</div>`;
+		}
 		// Dos cuadros compactos lado a lado (no crecen hacia abajo): días con venta
 		// que aún no tienen cierre, y días sin venta por usuario.
 		const lista = (arr) => arr.map((x) => `<li><b>${_cd_esc(x.nombre)}</b>: ${x.fechas.map(fd).join(", ")}</li>`).join("");
@@ -468,21 +518,23 @@ class FacexCierreDiario {
 		html += box("TABLA 1 · VENTAS DEL DÍA", `
 <table class="cd-table cd-g-table">
 	<thead>
-		<tr><th colspan="5" class="cd-g-grp cd-g-grp-v">VENTAS DEL DÍA <small>(sin flete ni recargo)</small></th>
+		<tr><th colspan="6" class="cd-g-grp cd-g-grp-v">VENTAS DEL DÍA <small>(sin flete ni recargo)</small></th>
 			<th colspan="${cheque ? 6 : 5}" class="cd-g-grp cd-g-grp-p">ANEXO · PAGOS</th></tr>
-		<tr><th>Tienda / Vendedor</th><th class="r">Venta del día</th><th class="r">Créditos</th><th class="r">Mercadería COD</th><th class="r">Total</th>
+		<tr><th>Tienda / Vendedor</th><th class="r">Venta del día</th><th class="r">Créditos</th><th class="r">Mercadería COD</th><th class="r">Ofertas</th><th class="r">Total</th>
 			<th class="r cd-g-sep">Transfer / Depo</th><th class="r">Efectivo</th>${cheque ? '<th class="r">Cheques / TC</th>' : ""}<th class="r">Gastos</th><th class="r">Líquido x Recibir</th><th class="r">Transfer/Depo + Fletes previo depo</th></tr>
 	</thead>
 	<tbody>
-		${rows.map((r, i) => `<tr>${name(r, i, "ventas")}${num(r.venta)}${num(r.creditos)}${num(r.cod)}${num(r.total, true)}${right(r)}</tr>`).join("")}
-		${tot(`<td>TOTAL</td>${num(T.venta, true)}${num(T.creditos, true)}${num(T.cod, true)}${num(T.total, true)}${right(T)}`)}
+		${rows.map((r, i) => `<tr class="${(r.sub || []).length ? "cd-g-parent" : ""}">${name(r, i, "ventas")}${num(r.venta)}${num(r.creditos)}${num(r.cod)}${num(r.ofertas)}${num(r.total, true)}${right(r)}</tr>`
+			+ subs(r, (x) => `${num(x.venta)}${num(x.creditos)}${num(x.cod)}${num(x.ofertas)}${num(x.total)}${right(x)}`)).join("")}
+		${tot(`<td>TOTAL</td>${num(T.venta, true)}${num(T.creditos, true)}${num(T.cod, true)}${num(T.ofertas, true)}${num(T.total, true)}${right(T)}`)}
 	</tbody>
-</table>`, "Venta, créditos y COD sin flete ni recargo (los toma del pie de la factura). Líquido x Recibir = Efectivo − Gastos.");
+</table>`, "Venta, créditos, COD y ofertas sin flete ni recargo (los toma del pie de la factura). Total = Venta − Créditos − Mercadería COD − Ofertas; en una factura con ofertas, su crédito o COD cuenta solo la parte que no es oferta. Líquido x Recibir = Efectivo − Gastos.");
 		html += box("TABLA 2 · LIQUIDACIÓN DE CXC", `
 <table class="cd-table cd-g-table">
 	<thead><tr><th>Tienda / Vendedor</th><th class="r">Clientes al Crédito</th><th class="r">Clientes COD x Liquidaciones</th><th class="r">Total</th></tr></thead>
 	<tbody>
-		${rows.map((r, i) => `<tr>${name(r, i, "cxc")}${num(r.cxc_credito)}${num(r.cxc_cod)}${num(r.cxc_total, true)}</tr>`).join("")}
+		${rows.map((r, i) => `<tr class="${(r.sub || []).length ? "cd-g-parent" : ""}">${name(r, i, "cxc")}${num(r.cxc_credito)}${num(r.cxc_cod)}${num(r.cxc_total, true)}</tr>`
+			+ subs(r, (x) => `${num(x.cxc_credito)}${num(x.cxc_cod)}${num(x.cxc_total)}`)).join("")}
 		${tot(`<td>TOTAL</td>${num(T.cxc_credito, true)}${num(T.cxc_cod, true)}${num(T.cxc_total, true)}`)}
 	</tbody>
 </table>`, "Cobros del período de facturas de días anteriores, sin flete ni recargo.");
@@ -490,7 +542,8 @@ class FacexCierreDiario {
 <table class="cd-table cd-g-table">
 	<thead><tr><th>Tienda / Vendedor</th><th class="r">Cant. PD</th><th class="r">Fletes Previo Depo Q</th><th class="r">Cant. Liq</th><th class="r">Fletes COD x Liquidación Q</th><th class="r">Total Cant.</th><th class="r">Total Q</th></tr></thead>
 	<tbody>
-		${rows.map((r, i) => `<tr>${name(r, i, "fletes")}${cnt(r.fletes_pd_cant)}${num(r.fletes_pd_q)}${cnt(r.fletes_liq_cant)}${num(r.fletes_liq_q)}${cnt(r.fletes_total_cant)}${num(r.fletes_total_q, true)}</tr>`).join("")}
+		${rows.map((r, i) => `<tr class="${(r.sub || []).length ? "cd-g-parent" : ""}">${name(r, i, "fletes")}${cnt(r.fletes_pd_cant)}${num(r.fletes_pd_q)}${cnt(r.fletes_liq_cant)}${num(r.fletes_liq_q)}${cnt(r.fletes_total_cant)}${num(r.fletes_total_q, true)}</tr>`
+			+ subs(r, (x) => `${cnt(x.fletes_pd_cant)}${num(x.fletes_pd_q)}${cnt(x.fletes_liq_cant)}${num(x.fletes_liq_q)}${cnt(x.fletes_total_cant)}${num(x.fletes_total_q)}`)).join("")}
 		${tot(`<td>TOTAL</td>${cnt(T.fletes_pd_cant)}${num(T.fletes_pd_q, true)}${cnt(T.fletes_liq_cant)}${num(T.fletes_liq_q, true)}${cnt(T.fletes_total_cant)}${num(T.fletes_total_q, true)}`)}
 	</tbody>
 </table>`, "PD = flete de facturas pagadas el mismo día de la venta por transferencia/depósito. Liq = flete de clientes COD conciliados con la carga de guías.");
@@ -500,23 +553,25 @@ class FacexCierreDiario {
 		// informativa: no entra en la venta, créditos ni COD de las tablas 1-3.
 		if (data.hay_devoluciones) {
 			const conDev = rows.filter((r) => r.dev_cant);
+			const devSerie = conDev.some((r) => r.multi_serie);
 			const COND = { contado: "Contado", credito: "Crédito", contra_entrega: "Contra Entrega" };
 			const link = (n) => `<a href="/app/facex?invoice=${encodeURIComponent(n)}" target="_blank">${_cd_esc(n)}</a>`;
 			const detalle = conDev.flatMap((r) => (r.detalle.devoluciones || []).map((d) => `<tr>
-				<td class="cd-g-name">${_cd_esc(r.nombre)}</td><td>${fd(d.fecha)}</td><td>${link(d.factura)}</td><td>${_cd_esc(d.cliente || "")}</td>
+				<td class="cd-g-name">${_cd_esc(r.nombre)}</td>${devSerie ? `<td>${r.multi_serie ? `<span class="cd-g-serie-tag">${_cd_esc(d.serie_label || "")}</span>` : ""}</td>` : ""}<td>${fd(d.fecha)}</td><td>${link(d.factura)}</td><td>${_cd_esc(d.cliente || "")}</td>
 				<td>${fd(d.emision)}</td><td>${COND[d.clasificacion] || ""}</td>${num(d.total)}${num(-d.cargos)}${num(d.mercaderia, true)}
 				<td class="cd-muted">${_cd_esc(d.anulado_por_nombre || "")}</td></tr>`)).join("");
 			html += box("TABLA 4 · DEVOLUCIONES", `
 <table class="cd-table cd-g-table">
 	<thead><tr><th>Tienda / Vendedor</th><th class="r">Cant. facturas</th><th class="r">Contado</th><th class="r">Crédito</th><th class="r">Contra Entrega</th><th class="r">Total mercadería</th></tr></thead>
 	<tbody>
-		${conDev.map((r) => `<tr><td class="cd-g-name">${_cd_esc(r.nombre)}</td>${cnt(r.dev_cant)}${num(r.dev_contado)}${num(r.dev_credito)}${num(r.dev_cod)}${num(r.dev_total, true)}</tr>`).join("")}
+		${conDev.map((r) => `<tr><td class="cd-g-name">${_cd_esc(r.nombre)}</td>${cnt(r.dev_cant)}${num(r.dev_contado)}${num(r.dev_credito)}${num(r.dev_cod)}${num(r.dev_total, true)}</tr>`
+			+ ((r.sub || []).some((x) => x.dev_cant) ? subs({ sub: r.sub.filter((x) => x.dev_cant) }, (x) => `${cnt(x.dev_cant)}${num(x.dev_contado)}${num(x.dev_credito)}${num(x.dev_cod)}${num(x.dev_total)}`) : "")).join("")}
 		${tot(`<td>TOTAL</td>${cnt(T.dev_cant)}${num(T.dev_contado, true)}${num(T.dev_credito, true)}${num(T.dev_cod, true)}${num(T.dev_total, true)}`)}
 	</tbody>
 </table>
 <div class="cd-g-box-title" style="margin-top:14px">Detalle de devoluciones</div>
 <table class="cd-table cd-g-table">
-	<thead><tr><th>Tienda / Vendedor</th><th>Anulada el</th><th>Factura</th><th>Cliente</th><th>Emitida</th><th>Condición</th><th class="r">Total factura</th><th class="r">Flete/Recargo</th><th class="r">Mercadería</th><th>Anulada por</th></tr></thead>
+	<thead><tr><th>Tienda / Vendedor</th>${devSerie ? "<th>Serie</th>" : ""}<th>Anulada el</th><th>Factura</th><th>Cliente</th><th>Emitida</th><th>Condición</th><th class="r">Total factura</th><th class="r">Flete/Recargo</th><th class="r">Mercadería</th><th>Anulada por</th></tr></thead>
 	<tbody>${detalle}</tbody>
 </table>`, "Facturas de otro día anuladas en el período, a nombre del usuario que las emitió; solo mercadería (sin flete ni recargo). No se restan de la venta de la tabla 1.");
 		}
@@ -538,23 +593,43 @@ class FacexCierreDiario {
 		const table = (head, body, empty) => body
 			? `<div class="cd-table-wrap"><table class="cd-table"><thead><tr>${head.map((h) => `<th>${h}</th>`).join("")}</tr></thead><tbody>${body}</tbody></table></div>`
 			: `<div class="cd-empty">${empty}</div>`;
+		// Renglones agrupados por serie: encabezado con la serie y subtotal al pie.
+		// `cols` = columnas de la tabla; `sub(lista)` = celdas del subtotal.
+		const porSerie = (lista, fila, cols, sub) => {
+			if (!lista.length) return "";
+			// Tienda con una sola serie de venta: sin agrupar ni mostrar la serie.
+			if (!r.multi_serie) return lista.map(fila).join("");
+			const grupos = {};
+			lista.forEach((x) => { (grupos[x.serie_label || ""] = grupos[x.serie_label || ""] || []).push(x); });
+			const keys = Object.keys(grupos).sort();
+			return keys.map((k) => `<tr class="cd-g-serie-row"><td colspan="${cols}"><span class="cd-g-serie-tag">${_cd_esc(k || "(sin serie)")}</span> <small class="cd-muted">${grupos[k].length} renglón(es)</small></td></tr>`
+				+ grupos[k].map(fila).join("")
+				+ (keys.length > 1 ? `<tr class="cd-g-subtotal">${sub(grupos[k], k)}</tr>` : "")).join("");
+		};
+		const sum = (l, k) => l.reduce((a, x) => a + (x[k] || 0), 0);
+		const resumen = r.multi_serie ? `<div class="cd-g-resumen">${r.por_serie.map((p) => `<div class="cd-g-resumen-item"><span class="cd-g-serie-tag">${_cd_esc(p.label)}</span>
+			<div><b>${p.facturas}</b> fact. · Venta <b>${Q(p.venta)}</b>${p.creditos ? ` · Crédito ${Q(p.creditos)}` : ""}${p.cod ? ` · COD ${Q(p.cod)}` : ""}${p.ofertas ? ` · Ofertas ${Q(p.ofertas)}` : ""}${p.cxc ? ` · CxC ${Q(p.cxc)}` : ""}${p.fletes ? ` · Fletes ${Q(p.fletes)}` : ""}${p.devoluciones ? ` · Dev. ${Q(p.devoluciones)}` : ""}</div></div>`).join("")}</div>` : "";
 		let title, html;
 		if (sec === "cxc") {
 			title = "Liquidación de CXC";
 			html = table(["Fecha cobro", "Factura", "Cliente", "Tipo", "Forma", "Cobrado", "Flete/Recargo", "Neto"],
-				(d.recuperaciones || []).map((x) => `<tr><td>${this.short_date(x.fecha)}</td><td>${link(x.factura)}</td><td>${_cd_esc(x.cliente || "")}</td><td>${x.tipo === "cod" ? "COD x liquidación" : "Crédito"}</td><td>${_cd_esc(x.forma || "")}</td>${td(x.cobrado)}${td(-x.cargos)}${td(x.neto, true)}</tr>`).join(""),
+				porSerie(d.recuperaciones || [], (x) => `<tr><td>${this.short_date(x.fecha)}</td><td>${link(x.factura)}</td><td>${_cd_esc(x.cliente || "")}</td><td>${x.tipo === "cod" ? "COD x liquidación" : "Crédito"}</td><td>${_cd_esc(x.forma || "")}</td>${td(x.cobrado)}${td(-x.cargos)}${td(x.neto, true)}</tr>`,
+					8, (l, k) => `<td colspan="5">Subtotal ${_cd_esc(k)}</td>${td(sum(l, "cobrado"))}${td(-sum(l, "cargos"))}${td(sum(l, "neto"), true)}`),
 				"Sin cobros de cartera en el período.");
 		} else if (sec === "fletes") {
 			title = "Cobros de fletes";
 			html = table(["Fecha", "Factura", "Cliente", "Tipo", "Guía", "Flete"],
-				(d.fletes || []).map((x) => `<tr><td>${this.short_date(x.fecha)}</td><td>${link(x.factura)}</td><td>${_cd_esc(x.cliente || "")}</td><td>${x.tipo === "PD" ? "Previo depósito" : "COD x liquidación"}</td><td>${_cd_esc(x.guia || "")}</td>${td(x.monto, true)}</tr>`).join(""),
+				porSerie(d.fletes || [], (x) => `<tr><td>${this.short_date(x.fecha)}</td><td>${link(x.factura)}</td><td>${_cd_esc(x.cliente || "")}</td><td>${x.tipo === "PD" ? "Previo depósito" : "COD x liquidación"}</td><td>${_cd_esc(x.guia || "")}</td>${td(x.monto, true)}</tr>`,
+					6, (l, k) => `<td colspan="5">Subtotal ${_cd_esc(k)}</td>${td(sum(l, "monto"), true)}`),
 				"Sin fletes cobrados en el período.");
 		} else {
 			title = "Ventas del día";
-			html = table(["Fecha", "Factura", "Cliente", "Condición", "Total fact.", "Flete/Recargo", "Venta", "Crédito", "COD", "Formas de pago"],
-				(d.facturas || []).map((x) => `<tr><td>${this.short_date(x.fecha)}</td><td>${link(x.factura)}${x.devolucion ? ' <small class="cd-g-neg">DEV</small>' : ""}</td><td>${_cd_esc(x.cliente || "")}</td><td>${COND[x.clasificacion] || ""}</td>${td(x.total)}${td(-x.cargos)}${td(x.venta, true)}${td(x.credito)}${td(x.cod)}<td class="cd-muted">${_cd_esc(x.formas_pago || "")}</td></tr>`).join(""),
+			html = table(["Fecha", "Factura", "Cliente", "Condición", "Total fact.", "Flete/Recargo", "Venta", "Crédito", "COD", "Oferta", "Formas de pago"],
+				porSerie(d.facturas || [], (x) => `<tr><td>${this.short_date(x.fecha)}</td><td>${link(x.factura)}${x.devolucion ? ' <small class="cd-g-neg">DEV</small>' : ""}</td><td>${_cd_esc(x.cliente || "")}</td><td>${COND[x.clasificacion] || ""}</td>${td(x.total)}${td(-x.cargos)}${td(x.venta, true)}${td(x.credito)}${td(x.cod)}${td(x.oferta || 0)}<td class="cd-muted">${_cd_esc(x.formas_pago || "")}</td></tr>`,
+					11, (l, k) => `<td colspan="4">Subtotal ${_cd_esc(k)}</td>${td(sum(l, "total"))}${td(-sum(l, "cargos"))}${td(sum(l, "venta"), true)}${td(sum(l, "credito"))}${td(sum(l, "cod"))}${td(sum(l, "oferta"))}<td></td>`),
 				"Sin facturas en el período.");
 		}
+		html = resumen + html;
 		const dlg = new frappe.ui.Dialog({ title: `${title} · ${r.nombre} · ${rango}`, size: "extra-large", fields: [{ fieldtype: "HTML", fieldname: "h" }] });
 		dlg.fields_dict.h.$wrapper.html(`<style>${CD_STYLES}</style>${html}`);
 		dlg.show();
@@ -574,6 +649,7 @@ class FacexCierreDiario {
 			`start_date=${encodeURIComponent(g.desde)}`, `end_date=${encodeURIComponent(g.hasta)}`,
 			`company=${encodeURIComponent(this.ctx.company)}`, `formato=${formato}`,
 			g.usuarios && g.usuarios.length ? `usuarios=${encodeURIComponent(JSON.stringify(g.usuarios))}` : "",
+			g.series && g.series.length ? `series=${encodeURIComponent(JSON.stringify(g.series))}` : "",
 		].filter(Boolean).join("&");
 		window.open(`/api/method/facex_multi.api.cierre_general.export_cierre_general?${qs}`, "_blank");
 	}
@@ -1466,12 +1542,30 @@ body.facex-fullscreen-mode .layout-container, body.facex-fullscreen-mode #space-
 .cd-head { display:flex;justify-content:space-between;align-items:flex-end;gap:12px;flex-wrap:wrap;margin-bottom:14px; }
 .cd-head-actions { display:flex;gap:8px;flex-wrap:wrap; }
 .cd-title { font-size:22px;font-weight:800;color:#0f172a;display:flex;align-items:center;gap:10px;flex-wrap:wrap; }
-.cd-general-btn { display:flex;align-items:center;justify-content:center;gap:14px;width:100%;margin:0 0 14px;padding:18px 24px;border:0;border-radius:12px;cursor:pointer;
-  font-size:20px;font-weight:800;letter-spacing:.4px;color:#fff;background:linear-gradient(135deg,#153375,#1f6f54);box-shadow:0 0 0 0 rgba(31,111,84,.55);animation:cd-general-pulse 3.6s ease-in-out infinite; }
-.cd-general-btn:hover { filter:brightness(1.12);animation-play-state:paused; }
-.cd-general-ico,.cd-general-arrow { font-size:24px; }
-@keyframes cd-general-pulse { 0%{box-shadow:0 0 0 0 rgba(31,111,84,.5);opacity:1;} 50%{opacity:.9;} 75%{box-shadow:0 0 0 12px rgba(31,111,84,0);} 100%{box-shadow:0 0 0 0 rgba(31,111,84,0);opacity:1;} }
-@media (prefers-reduced-motion: reduce) { .cd-general-btn { animation:none; } }
+.cd-general-btn { display:flex;align-items:center;gap:14px;width:100%;margin:0 0 14px;padding:10px 14px 10px 10px;cursor:pointer;text-align:left;
+  background:#fff;border:1px solid #dbe3f0;border-left:4px solid #1f6f54;border-radius:10px;box-shadow:0 1px 2px rgba(15,23,42,.06);
+  transition:box-shadow .18s ease,transform .18s ease,border-color .18s ease; }
+.cd-general-btn:hover { border-color:#b9c8e2;border-left-color:#1f6f54;box-shadow:0 6px 18px rgba(21,51,117,.12);transform:translateY(-1px); }
+.cd-general-btn:focus-visible { outline:2px solid #153375;outline-offset:2px; }
+.cd-general-ico { flex:0 0 auto;display:flex;align-items:center;justify-content:center;width:40px;height:40px;border-radius:9px;color:#fff;
+  background:linear-gradient(135deg,#153375,#1f6f54); }
+.cd-general-txt { flex:1;display:flex;flex-direction:column;line-height:1.25;min-width:0; }
+.cd-general-txt b { font-size:15px;font-weight:700;color:#0f172a; }
+.cd-general-txt small { font-size:12px;color:#64748b; }
+.cd-general-arrow { flex:0 0 auto;display:flex;align-items:center;justify-content:center;width:32px;height:32px;border-radius:50%;color:#1f6f54;background:#e8f4ef;
+  transition:transform .18s ease,background .18s ease; }
+.cd-general-btn:hover .cd-general-arrow { transform:translateX(3px);background:#d3ebe1; }
+@media (prefers-reduced-motion: reduce) { .cd-general-btn, .cd-general-arrow { transition:none; } .cd-general-btn:hover { transform:none; } .cd-general-btn:hover .cd-general-arrow { transform:none; } }
+.cd-g-serie-tag { display:inline-block;padding:1px 7px;border-radius:10px;background:#eef2ff;color:#153375;border:1px solid #d6defa;font-size:11px;font-weight:600;white-space:nowrap; }
+.cd-g-tags { display:flex;flex-wrap:wrap;gap:4px;margin-top:4px; }
+.cd-g-parent td { border-bottom-color:#e2e8f0; }
+.cd-g-subrow td { background:#fafbfd;font-size:12px;color:#475569;border-top:1px dashed #e2e8f0; }
+.cd-g-subname { padding-left:26px !important;color:#94a3b8; }
+.cd-g-users-panel label .cd-muted { margin-left:auto; }
+.cd-g-serie-row td { background:#f6f8fd;border-top:2px solid #d6defa; }
+.cd-g-subtotal td { background:#fafbfd;font-weight:600;color:#334155; }
+.cd-g-resumen { display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px; }
+.cd-g-resumen-item { display:flex;flex-direction:column;gap:4px;padding:8px 10px;border:1px solid #e2e8f0;border-radius:8px;background:#fff;font-size:12px;color:#334155; }
 .cd-g-users { position:relative;min-width:240px; }
 .cd-g-users-btn { display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:240px;height:auto;min-height:36px;text-align:left;cursor:pointer;background:#fff; }
 .cd-g-users-panel { position:absolute;z-index:30;top:100%;left:0;min-width:280px;max-height:300px;overflow:auto;margin-top:4px;padding:6px;background:#fff;border:1px solid #cbd5e1;border-radius:8px;box-shadow:0 8px 24px rgba(15,23,42,.18); }

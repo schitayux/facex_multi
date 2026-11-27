@@ -626,6 +626,7 @@ def compute_snapshot(company: str, fecha, usuario: str, serie: str = SERIE_TODAS
         flete_pasarela += flt(c.get("flete_pasarela") or 0.0)
         cargos_venta += flt(c.get("venta") or 0.0)
     inv_has_desc = set()
+    inv_oferta = Counter()  # importe de las líneas «OFERTA» (con descuento o código OFERTA) por factura
     groups = OrderedDict()
 
     def _group(key):
@@ -654,6 +655,7 @@ def compute_snapshot(company: str, fecha, usuario: str, serie: str = SERIE_TODAS
         if has_disc:
             venta_con_desc += amount
             inv_has_desc.add(it.parent)
+            inv_oferta[it.parent] += amount
             key = ("OFERTA", "")
         else:
             venta_sin_desc += amount
@@ -796,6 +798,7 @@ def compute_snapshot(company: str, fecha, usuario: str, serie: str = SERIE_TODAS
             "credito": credito,
             "flete": inv_flete.get(inv.name, 0.0),
             "recargo": inv_recargo.get(inv.name, 0.0),
+            "oferta": round(inv_oferta.get(inv.name, 0.0), 2),
             "cargos_pasarela": pas_inv,
             "venta_neta": round(gt - pas_inv, 2),
             "formas_pago": formas,

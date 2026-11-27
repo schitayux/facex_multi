@@ -19,6 +19,13 @@ de la venta, en la parte que se pagó por transferencia/depósito. Se resta de l
 columna Transferencia/Depósito y se suma en la última columna, de modo que
 «Transferencia/Depósito + fletes previo depósito» = lo realmente depositado.
 
+Filtro por Serie de Factura (opcional, varias): solo cuentan las facturas,
+cobros de cartera y devoluciones de esas series (compute_snapshot por serie,
+sumado). Los gastos salen solo de los cierres presentados por esas series; los
+de un cierre «Todas las series» no se reparten. Con o sin filtro, cada renglón
+del detalle (ojo, Excel/PDF) lleva la serie de su factura y cada tienda trae su
+resumen `por_serie`.
+
 Se muestra dentro de la page del Cierre Diario (botón «Ir a Cierre Diario General»).
 Permiso: reporte_cierre_general (deny-by-default). Como Ventas por Vendedor, NO
 aplica el Alcance en Ventas: el permiso mismo implica ver a todas las tiendas.
@@ -33,6 +40,7 @@ from frappe.utils import add_days, cint, flt, getdate, today
 from facex_multi.api import cierre as _c
 
 MAX_DIAS = 62
+OTROS = "__otros__"
 MAX_PARES = 600
 EPS = 0.004
 
@@ -53,14 +61,19 @@ def _estado_dia(cs: dict, series: set) -> str:
     return "cerrado" if all((cs.get(s) or {}).get("estado") == "Cerrado" for s in need) else "abierto"
 
 
-def _pares(company, start, end, usuarios) -> tuple:
+def _pares(company, start, end, usuarios, filtro_series=None) -> tuple:
     """({(fecha, usuario)} con actividad en el rango, series que requieren cierre
-    por par, pares con venta). Un cobro de cartera (CxC) también obliga a cierre."""
+    por par, pares con venta). Un cobro de cartera (CxC) también obliga a cierre.
+    Con `filtro_series` solo cuenta la actividad de esas series."""
     corte_cond, corte_vals = _c._corte_si(company)
     user_cond = "AND si.owner IN %(usuarios)s" if usuarios else ""
+    if filtro_series:
+        user_cond += " AND si.naming_series IN %(fseries)s"
     base = {"company": company, "start": start, "end": end, "ce": _c.CONTRA_ENTREGA,
-            "usuarios": tuple(usuarios or ()), **corte_vals}
+            "usuarios": tuple(usuarios or ()), "fseries": tuple(filtro_series or ()), **corte_vals}
     series = {}   # series que necesitan cierre (con venta o con cobros de cartera)
+    calc = {}     # series con cualquier actividad del par (las que se calculan por serie)
+    venta_series = {}  # usuario -> series en las que emitió facturas en el rango
     ventas = set()  # (fecha, usuario) con al menos una factura emitida
     pares = set()
     for r in frappe.db.sql(
@@ -75,7 +88,9 @@ def _pares(company, start, end, usuarios) -> tuple:
         key = (getdate(r.posting_date), r.owner)
         pares.add(key)
         ventas.add(key)
+        venta_series.setdefault(r.owner, set()).add(_c._norm_serie(r.naming_series))
         series.setdefault(key, set()).add(_c._norm_serie(r.naming_series))
+        calc.setdefault(key, set()).add(_c._norm_serie(r.naming_series))
     if frappe.db.table_exists("eFast Invoice Payment"):
         for r in frappe.db.sql(
             f"""
@@ -92,6 +107,7 @@ def _pares(company, start, end, usuarios) -> tuple:
             key = (getdate(r.payment_date), r.owner)
             pares.add(key)
             series.setdefault(key, set()).add(_c._norm_serie(r.naming_series))
+            calc.setdefault(key, set()).add(_c._norm_serie(r.naming_series))
     # Devoluciones: la factura de otro día anulada hoy obliga a cerrar el día de
     # su creador (ver cierre «Anulación»). No cambia las cifras de venta.
     fa, por = _c._anul_cols("si")
@@ -102,29 +118,36 @@ def _pares(company, start, end, usuarios) -> tuple:
         WHERE si.company = %(company)s AND si.docstatus = 2
           AND {fa} BETWEEN %(start)s AND %(end)s AND si.posting_date < {fa}
           AND {corte_cond} {f"AND {por} IN %(usuarios)s" if usuarios else ""}
+          {"AND si.naming_series IN %(fseries)s" if filtro_series else ""}
         """, base, as_dict=True,
     ):
         if not r.usuario:
             continue
         key = (getdate(r.fecha), r.usuario)
         pares.add(key)
+        calc.setdefault(key, set()).add(_c._norm_serie(r.naming_series))
         if getdate(r.fecha) >= getdate(_c.ANULACION_DESDE):
             series.setdefault(key, set()).add(_c._norm_serie(r.naming_series))
-    # Cierres con egresos aunque ese día no haya movimiento.
+    # Cierres con egresos aunque ese día no haya movimiento (con filtro, solo
+    # los cierres presentados por esas series).
     for r in frappe.db.sql(
-        """
-        SELECT DISTINCT usuario, fecha FROM `tabFacEx Cierre Diario`
+        f"""
+        SELECT DISTINCT usuario, fecha, {_c._serie_sql("serie")} AS serie FROM `tabFacEx Cierre Diario`
         WHERE company = %(company)s AND fecha BETWEEN %(start)s AND %(end)s
-        """ + ("AND usuario IN %(usuarios)s" if usuarios else ""), base, as_dict=True,
+        """ + ("AND usuario IN %(usuarios)s" if usuarios else "")
+        + (f" AND {_c._serie_sql('serie')} IN %(fseries)s" if filtro_series else ""), base, as_dict=True,
     ):
-        pares.add((getdate(r.fecha), r.usuario))
-    return pares, series, ventas
+        key = (getdate(r.fecha), r.usuario)
+        pares.add(key)
+        if r.serie != _c.SERIE_TODAS:
+            calc.setdefault(key, set()).add(r.serie)
+    return pares, series, ventas, calc, venta_series
 
 
 def _blank(usuario, nombre) -> dict:
     return {
         "usuario": usuario, "nombre": nombre, "dias": 0, "dias_sin_cierre": [],
-        "venta": 0.0, "creditos": 0.0, "cod": 0.0, "total": 0.0,
+        "venta": 0.0, "creditos": 0.0, "cod": 0.0, "ofertas": 0.0, "total": 0.0,
         "transfer": 0.0, "efectivo": 0.0, "cheque_tc": 0.0, "gastos": 0.0,
         "liquido": 0.0, "transfer_fletes": 0.0,
         "cxc_credito": 0.0, "cxc_cod": 0.0, "cxc_total": 0.0,
@@ -136,7 +159,7 @@ def _blank(usuario, nombre) -> dict:
 
 
 _SUMAS = (
-    "venta", "creditos", "cod", "total", "transfer", "efectivo", "cheque_tc", "gastos",
+    "venta", "creditos", "cod", "ofertas", "total", "transfer", "efectivo", "cheque_tc", "gastos",
     "liquido", "transfer_fletes", "cxc_credito", "cxc_cod", "cxc_total",
     "fletes_pd_cant", "fletes_pd_q", "fletes_liq_cant", "fletes_liq_q",
     "fletes_total_cant", "fletes_total_q",
@@ -144,9 +167,102 @@ _SUMAS = (
 )
 
 
+def _serie_de_facturas(nombres) -> dict:
+    """{factura: naming_series} en una sola consulta."""
+    nombres = list({n for n in nombres if n})
+    if not nombres:
+        return {}
+    return dict(frappe.db.sql(
+        "SELECT name, naming_series FROM `tabSales Invoice` WHERE name IN %(n)s", {"n": tuple(nombres)}))
+
+
+def _merge_snaps(snaps: list) -> dict:
+    """Suma los snapshots de varias series del mismo día/usuario (solo lo que
+    usa _acumular)."""
+    if len(snaps) == 1:
+        return snaps[0]
+    out = {"facturas": [], "devoluciones": [], "abonos_detalle": []}
+    for k in ("cobro_transferencia", "cobro_efectivo", "cobro_cheque", "cobro_tarjeta"):
+        out[k] = sum(flt(s.get(k)) for s in snaps)
+    for s in snaps:
+        for k in ("facturas", "devoluciones", "abonos_detalle"):
+            out[k].extend(s.get(k) or [])
+    return out
+
+
+def _etiquetar_series(company: str, rows: list) -> None:
+    """Pone serie/serie_label en cada renglón del detalle y arma `por_serie`
+    (resumen de la tienda por serie: facturas, venta, créditos, COD, CxC,
+    fletes y devoluciones)."""
+    nombres = [x["factura"] for f in rows for lst in f["detalle"].values() for x in lst]
+    serie_de = _serie_de_facturas(nombres)
+    labels = {}
+
+    def lab(serie):
+        if serie not in labels:
+            labels[serie] = _c._serie_label(serie, company) if serie else "(sin serie)"
+        return labels[serie]
+
+    for f in rows:
+        res = OrderedDict()
+
+        def acc(serie):
+            return res.setdefault(serie, {
+                "serie": serie, "label": lab(serie), "facturas": 0, "venta": 0.0, "creditos": 0.0,
+                "cod": 0.0, "ofertas": 0.0, "cxc": 0.0, "fletes": 0.0, "devoluciones": 0.0})
+
+        for lst in f["detalle"].values():
+            for x in lst:
+                x["serie"] = serie_de.get(x["factura"]) or ""
+                x["serie_label"] = lab(x["serie"])
+        for x in f["detalle"]["facturas"]:
+            a = acc(x["serie"])
+            a["facturas"] += 1
+            a["venta"] += flt(x["venta"])
+            a["creditos"] += flt(x["credito"])
+            a["cod"] += flt(x["cod"])
+            a["ofertas"] += flt(x["oferta"])
+        for x in f["detalle"]["recuperaciones"]:
+            acc(x["serie"])["cxc"] += flt(x["neto"])
+        for x in f["detalle"]["fletes"]:
+            acc(x["serie"])["fletes"] += flt(x["monto"])
+        for x in f["detalle"]["devoluciones"]:
+            acc(x["serie"])["devoluciones"] += flt(x["mercaderia"])
+        for a in res.values():
+            for k in ("venta", "creditos", "cod", "ofertas", "cxc", "fletes", "devoluciones"):
+                a[k] = round(a[k], 2)
+        # Solo las series en las que la tienda vendió; si es una sola no se
+        # distingue (multi_serie = 0) y la pantalla no muestra la serie.
+        f["por_serie"] = sorted((a for a in res.values() if a["facturas"]), key=lambda a: a["label"])
+        f["multi_serie"] = int(len(f["por_serie"]) > 1)
+        for lst in f["detalle"].values():
+            lst.sort(key=lambda x: (x["fecha"], x["serie_label"], x["factura"]))
+
+
+@frappe.whitelist()
+def get_series_cierre_general(company: str = None) -> list:
+    """Series de Factura con facturas en la compañía (para el filtro)."""
+    from facex_multi.api.permissions import get_facex_permissions_for_company
+
+    company = _c.get_effective_company(company)
+    _c._assert_module_access(company)
+    if not get_facex_permissions_for_company(company).get("reporte_cierre_general"):
+        frappe.throw("No tiene permiso para ver el Cierre Diario General.", frappe.PermissionError)
+    rows = frappe.db.sql(
+        """
+        SELECT naming_series, COUNT(*) AS n, MAX(posting_date) AS ultima FROM `tabSales Invoice`
+        WHERE company = %(c)s AND docstatus IN (1, 2) AND IFNULL(naming_series, '') != ''
+        GROUP BY naming_series
+        """, {"c": company}, as_dict=True)
+    out = [{"serie": r.naming_series, "label": _c._serie_label(r.naming_series, company),
+            "facturas": r.n, "ultima": str(r.ultima or "")} for r in rows]
+    # Las que se usan hoy en día arriba; las que ya no, al final.
+    return sorted(out, key=lambda x: (x["ultima"] < str(add_days(today(), -60)), x["label"]))
+
+
 @frappe.whitelist()
 def get_cierre_general(start_date: str = None, end_date: str = None,
-                       usuarios=None, company: str = None) -> dict:
+                       usuarios=None, company: str = None, series=None) -> dict:
     from facex_multi.api.corte import get_corte_fecha
     from facex_multi.api.permissions import get_facex_permissions_for_company
 
@@ -171,19 +287,29 @@ def get_cierre_general(start_date: str = None, end_date: str = None,
         return _vacio(company, start, end)
 
     usuarios = _parse_multi(usuarios)
-    pares, series, ventas = _pares(company, start, end, usuarios)
+    filtro_series = [_c._norm_serie(s) for s in _parse_multi(series)]
+    filtro_series = [s for s in filtro_series if s != _c.SERIE_TODAS]
+    pares, series, ventas, calc, venta_series = _pares(company, start, end, usuarios, filtro_series)
+    # Usuarios que vendieron en más de una serie: llevan un sub-renglón por serie.
+    multi = {u for u, ss in venta_series.items() if len(ss) > 1}
     if len(pares) > MAX_PARES:
         frappe.throw("Demasiados días/tiendas para calcular de una vez. Reduzca el rango o filtre por usuario.")
 
     cierres = _c._cierres_por_dia(company, {"fecha": ["between", [start, end]]})
     egresos = {}
+    egresos_s = {}  # (fecha, usuario, serie del cierre) -> egresos
     for r in frappe.db.sql(
-        """
-        SELECT usuario, fecha, SUM(total_egresos) AS e FROM `tabFacEx Cierre Diario`
-        WHERE company = %(c)s AND fecha BETWEEN %(s)s AND %(e)s GROUP BY usuario, fecha
-        """, {"c": company, "s": start, "e": end}, as_dict=True,
+        f"""
+        SELECT usuario, fecha, {_c._serie_sql("serie")} AS serie, SUM(total_egresos) AS e
+        FROM `tabFacEx Cierre Diario`
+        WHERE company = %(c)s AND fecha BETWEEN %(s)s AND %(e)s
+        """ + (f" AND {_c._serie_sql('serie')} IN %(fs)s" if filtro_series else "") + """
+        GROUP BY usuario, fecha, 3
+        """, {"c": company, "s": start, "e": end, "fs": tuple(filtro_series)}, as_dict=True,
     ):
-        egresos[(getdate(r.fecha), r.usuario)] = flt(r.e)
+        key = (getdate(r.fecha), r.usuario)
+        egresos[key] = egresos.get(key, 0.0) + flt(r.e)
+        egresos_s[key + (r.serie,)] = flt(r.e)
 
     nombres = {
         u.name: u.full_name or u.name for u in frappe.get_all(
@@ -194,8 +320,26 @@ def get_cierre_general(start_date: str = None, end_date: str = None,
     filas = OrderedDict()
     for fecha, usuario in sorted(pares, key=lambda x: (nombres.get(x[1], x[1]).lower(), x[0])):
         fila = filas.setdefault(usuario, _blank(usuario, nombres.get(usuario, usuario)))
-        snap = _c.compute_snapshot(company, fecha, usuario, _c.SERIE_TODAS)
+        snaps = OrderedDict()
+        if filtro_series or usuario in multi:
+            for s in sorted(calc.get((fecha, usuario)) or []):
+                snaps[s] = _c.compute_snapshot(company, fecha, usuario, s)
+            snap = _merge_snaps(list(snaps.values())) if snaps else {}
+        else:
+            snap = _c.compute_snapshot(company, fecha, usuario, _c.SERIE_TODAS)
         _acumular(fila, snap, fecha, egresos.get((fecha, usuario), 0.0))
+        if usuario in multi:
+            # Sub-renglón por serie con venta. Lo que no se puede asignar a una de
+            # ellas (cobros de una serie sin venta en el rango, gastos de un cierre
+            # «Todas las series») va a «Otros» para que los sub-renglones sumen el total.
+            subs = fila.setdefault("_subs", {})
+            for s, sn in snaps.items():
+                k = s if s in venta_series[usuario] else OTROS
+                sub = subs.setdefault(k, _blank(usuario, k))
+                _acumular(sub, sn, fecha, egresos_s.get((fecha, usuario, s), 0.0))
+            g_todas = egresos_s.get((fecha, usuario, _c.SERIE_TODAS), 0.0)
+            if g_todas:
+                _acumular(subs.setdefault(OTROS, _blank(usuario, OTROS)), {}, fecha, g_todas)
         # «Aún sin cierre» y «EN VIVO» aplican a días con venta (al menos una
         # factura emitida) o con cobros de CxC: ambos obligan a cerrar el día.
         if series.get((fecha, usuario)) and _estado_dia(
@@ -218,6 +362,23 @@ def get_cierre_general(start_date: str = None, end_date: str = None,
             sin_venta.append({"usuario": usuario, "nombre": f["nombre"], "fechas": dias})
 
     rows = [f for f in filas.values() if f["dias"]]
+    _etiquetar_series(company, rows)
+    for f in rows:
+        subs = f.pop("_subs", None) or {}
+        f["sub"] = []
+        for k in sorted(subs, key=lambda k: (k == OTROS, _c._serie_label(k, company))):
+            sub = subs[k]
+            sub.pop("detalle", None)
+            _redondear(sub)
+            sub["serie"] = "" if k == OTROS else k
+            if k == OTROS:
+                solo_gastos = all(abs(sub[x]) <= EPS for x in _SUMAS if x not in ("gastos", "liquido"))
+                sub["nombre"] = ("Gastos de cierres «Todas las series»" if solo_gastos
+                                 else "Otros (cobros de otras series / gastos sin serie)")
+            else:
+                sub["nombre"] = _c._serie_label(k, company)
+            if k != OTROS or any(abs(sub[x]) > EPS for x in _SUMAS):
+                f["sub"].append(sub)
     # Quién anuló cada devolución, con nombre.
     quienes = {d["anulado_por"] for f in rows for d in f["detalle"]["devoluciones"] if d["anulado_por"]}
     quien_nombre = {u.name: u.full_name or u.name for u in frappe.get_all(
@@ -249,6 +410,8 @@ def get_cierre_general(start_date: str = None, end_date: str = None,
         ],
         "sin_venta": sin_venta,
         "hay_devoluciones": int(any(f["dev_cant"] for f in rows)),
+        "series": filtro_series,
+        "series_labels": [_c._serie_label(s, company) for s in filtro_series],
         "hoy": today(),
     }
 
@@ -258,7 +421,8 @@ def _vacio(company, start, end) -> dict:
     tot.pop("detalle")
     return {"company": company, "start_date": str(start), "end_date": str(end),
             "es_rango": int(start != end), "rows": [], "totales": tot,
-            "mostrar_cheque_tc": 0, "sin_cierre": [], "sin_venta": [], "hoy": today()}
+            "mostrar_cheque_tc": 0, "sin_cierre": [], "sin_venta": [], "series": [],
+            "series_labels": [], "hoy": today()}
 
 
 def _redondear(f: dict) -> None:
@@ -280,6 +444,17 @@ def _acumular(fila: dict, snap: dict, fecha, gastos: float) -> None:
         venta = gt - cargos
         cred = flt(f.get("credito")) * (1 - ratio) if f.get("clasificacion") == "credito" else 0.0
         cod = flt(f.get("contra_entrega")) * (1 - ratio) if f.get("clasificacion") == "contra_entrega" else 0.0
+        # Ofertas (líneas «OFERTA» del Cierre Diario): columna propia que se resta
+        # de la venta como créditos y COD. Para no restar dos veces, el crédito y
+        # el COD de la factura quedan solo con su parte que no es oferta.
+        oferta = flt(f.get("oferta"))
+        oferta = min(oferta, venta) if venta >= 0 else max(oferta, venta)
+        if abs(venta) > EPS and abs(oferta) > EPS:
+            resto = (venta - oferta) / venta
+            cred *= resto
+            cod *= resto
+        else:
+            oferta = 0.0
 
         flete_pd = 0.0
         pagado_dia = flt(f.get("pagado_dia"))
@@ -296,10 +471,12 @@ def _acumular(fila: dict, snap: dict, fecha, gastos: float) -> None:
         fila["venta"] += venta
         fila["creditos"] += cred
         fila["cod"] += cod
+        fila["ofertas"] += oferta
         fila["detalle"]["facturas"].append({
             "fecha": f_str, "factura": f["sales_invoice"], "cliente": f.get("customer_name"),
             "total": round(gt, 2), "cargos": round(cargos, 2), "venta": round(venta, 2),
             "clasificacion": f.get("clasificacion"), "credito": round(cred, 2), "cod": round(cod, 2),
+            "oferta": round(oferta, 2),
             "formas_pago": f.get("formas_pago"), "devolucion": cint(f.get("es_devolucion")),
         })
 
@@ -359,7 +536,7 @@ def _acumular(fila: dict, snap: dict, fecha, gastos: float) -> None:
         })
     fila["fletes_liq_cant"] += len(guias_liq)
 
-    fila["total"] = fila["venta"] - fila["creditos"] - fila["cod"]
+    fila["total"] = fila["venta"] - fila["creditos"] - fila["cod"] - fila["ofertas"]
     fila["cxc_total"] = fila["cxc_credito"] + fila["cxc_cod"]
     fila["fletes_total_cant"] = fila["fletes_pd_cant"] + fila["fletes_liq_cant"]
     fila["fletes_total_q"] = fila["fletes_pd_q"] + fila["fletes_liq_q"]
@@ -372,12 +549,16 @@ def _acumular(fila: dict, snap: dict, fecha, gastos: float) -> None:
 def _tablas(data: dict) -> list:
     """[(título, encabezados, filas, columnas_de_texto, con_total)] de las tablas
     (la 4, de devoluciones, solo si hay)."""
-    rows = (data.get("rows") or []) + [dict(data.get("totales") or {}, nombre="TOTAL")]
+    rows = []
+    for r in data.get("rows") or []:
+        rows.append(r)
+        rows.extend(dict(x, nombre="    ↳ " + x["nombre"]) for x in r.get("sub") or [])
+    rows.append(dict(data.get("totales") or {}, nombre="TOTAL"))
     cheque = bool(data.get("mostrar_cheque_tc"))
-    h1 = ["Tienda / Vendedor", "Venta del día", "Créditos", "Mercadería COD", "Total",
+    h1 = ["Tienda / Vendedor", "Venta del día", "Créditos", "Mercadería COD", "Ofertas", "Total",
           "Transfer / Depo", "Efectivo"] + (["Cheques / TC"] if cheque else []) + \
          ["Gastos", "Líquido x Recibir", "Transfer/Depo + Fletes previo depo"]
-    r1 = [[r["nombre"], r["venta"], r["creditos"], r["cod"], r["total"], r["transfer"], r["efectivo"]]
+    r1 = [[r["nombre"], r["venta"], r["creditos"], r["cod"], r["ofertas"], r["total"], r["transfer"], r["efectivo"]]
           + ([r["cheque_tc"]] if cheque else [])
           + [r["gastos"], r["liquido"], r["transfer_fletes"]] for r in rows]
     h2 = ["Tienda / Vendedor", "Clientes al Crédito", "Clientes COD x Liquidaciones", "Total"]
@@ -396,20 +577,39 @@ def _tablas(data: dict) -> list:
         h4 = ["Tienda / Vendedor", "Cant. facturas", "Contado", "Crédito", "Contra Entrega", "Total mercadería"]
         r4 = [[r["nombre"], r["dev_cant"], r["dev_contado"], r["dev_credito"], r["dev_cod"], r["dev_total"]] for r in con]
         out.append(("DEVOLUCIONES (solo mercadería, anuladas en el período)", h4, r4, {0}, True))
-        h5 = ["Tienda / Vendedor", "Anulada el", "Factura", "Cliente", "Emitida", "Condición", "Total factura",
+        h5 = ["Tienda / Vendedor", "Serie", "Anulada el", "Factura", "Cliente", "Emitida", "Condición", "Total factura",
               "Flete / Recargo", "Mercadería", "Anulada por"]
         cond = {"contado": "Contado", "credito": "Crédito", "contra_entrega": "Contra Entrega"}
-        r5 = [[r["nombre"], d["fecha"], d["factura"], d["cliente"] or "", d["emision"], cond.get(d["clasificacion"], ""),
-               d["total"], d["cargos"], d["mercaderia"], d.get("anulado_por_nombre") or ""]
+        r5 = [[r["nombre"], d.get("serie_label") or "", d["fecha"], d["factura"], d["cliente"] or "", d["emision"],
+               cond.get(d["clasificacion"], ""), d["total"], d["cargos"], d["mercaderia"], d.get("anulado_por_nombre") or ""]
               for r in data.get("rows") or [] for d in r["detalle"]["devoluciones"]]
-        out.append(("DEVOLUCIONES · DETALLE", h5, r5, {0, 1, 2, 3, 4, 5, 9}, False))
+        out.append(("DEVOLUCIONES · DETALLE", h5, r5, {0, 1, 2, 3, 4, 5, 6, 10}, False))
+    # Resumen por serie de cada tienda (siempre).
+    h6 = ["Tienda / Vendedor", "Serie", "Cant. facturas", "Venta del día", "Créditos", "Mercadería COD",
+          "Ofertas", "CxC cobrado", "Fletes", "Devoluciones"]
+    r6 = [[r["nombre"], s["label"], s["facturas"], s["venta"], s["creditos"], s["cod"], s["ofertas"], s["cxc"], s["fletes"],
+           s["devoluciones"]] for r in data.get("rows") or [] if r.get("multi_serie")
+          for s in r.get("por_serie") or []]
+    if r6:
+        out.append(("RESUMEN POR SERIE DE FACTURA", h6, r6, {0, 1}, False))
+    # Detalle de facturas con su serie (siempre).
+    h7 = ["Tienda / Vendedor", "Serie", "Fecha", "Factura", "Cliente", "Condición", "Total factura",
+          "Flete / Recargo", "Venta", "Crédito", "COD", "Oferta", "Formas de pago"]
+    cond = {"contado": "Contado", "credito": "Crédito", "contra_entrega": "Contra Entrega"}
+    r7 = [[r["nombre"], x.get("serie_label") or "", x["fecha"], x["factura"], x["cliente"] or "",
+           cond.get(x["clasificacion"], ""), x["total"], x["cargos"], x["venta"], x["credito"], x["cod"],
+           x.get("oferta") or 0, x.get("formas_pago") or ""] for r in data.get("rows") or [] for x in r["detalle"]["facturas"]]
+    out.append(("DETALLE DE FACTURAS POR SERIE", h7, r7, {0, 1, 2, 3, 4, 5, 12}, False))
     return out
 
 
 def _rango_txt(data: dict) -> str:
     a, b = getdate(data["start_date"]), getdate(data["end_date"])
     f = lambda d: d.strftime("%d/%m/%Y")  # noqa: E731
-    return f"Del {f(a)} al {f(b)}" if a != b else f"Fecha: {f(a)}"
+    txt = f"Del {f(a)} al {f(b)}" if a != b else f"Fecha: {f(a)}"
+    if data.get("series_labels"):
+        txt += " · Series: " + ", ".join(data["series_labels"])
+    return txt
 
 
 def _notas(data: dict) -> list:
@@ -424,8 +624,8 @@ def _notas(data: dict) -> list:
 
 @frappe.whitelist()
 def export_cierre_general(start_date: str = None, end_date: str = None, usuarios=None,
-                          company: str = None, formato: str = "xlsx") -> None:
-    data = get_cierre_general(start_date, end_date, usuarios, company)
+                          company: str = None, formato: str = "xlsx", series=None) -> None:
+    data = get_cierre_general(start_date, end_date, usuarios, company, series)
     titulo = "Cierre Diario General"
     rango = _rango_txt(data)
     fname = f"cierre_general_{data['start_date']}_{data['end_date']}"
@@ -437,7 +637,8 @@ def export_cierre_general(start_date: str = None, end_date: str = None, usuarios
         esc = lambda v: frappe.utils.escape_html("" if v is None else str(v))  # noqa: E731
         Q = lambda v: f"Q {flt(v):,.2f}"  # noqa: E731
         blocks = ""
-        for t, head, filas, txt, con_total in tablas:
+        # En el PDF va el resumen por serie; el detalle de facturas solo en Excel.
+        for t, head, filas, txt, con_total in [x for x in tablas if not x[0].startswith("DETALLE DE FACTURAS")]:
             cnt_cols = {i for i, h in enumerate(head) if h.startswith("Cant.") or h == "Total Cant."}
             body = ""
             for k, row in enumerate(filas):
@@ -481,8 +682,12 @@ def export_cierre_general(start_date: str = None, end_date: str = None, usuarios
 
     wb = Workbook()
     wb.remove(wb.active)
-    nombres = ["Ventas del día", "Liquidación CXC", "Cobros de fletes", "Devoluciones", "Devoluciones detalle"]
-    for (t, head, filas, txt, con_total), nombre in zip(tablas, nombres):
+    hojas = {"VENTAS DEL DÍA": "Ventas del día", "LIQUIDACIÓN DE CXC": "Liquidación CXC",
+             "COBROS DE FLETES": "Cobros de fletes", "DEVOLUCIONES (": "Devoluciones",
+             "DEVOLUCIONES · DETALLE": "Devoluciones detalle", "RESUMEN POR SERIE": "Por serie",
+             "DETALLE DE FACTURAS": "Facturas por serie"}
+    for t, head, filas, txt, con_total in tablas:
+        nombre = next(v for k, v in hojas.items() if t.startswith(k))
         ws = wb.create_sheet(nombre)
         ws.append([titulo.upper()])
         ws.append([rango + " · " + data["company"]])
@@ -511,7 +716,7 @@ def export_cierre_general(start_date: str = None, end_date: str = None, usuarios
         for i in range(2, len(head) + 1):
             ws.column_dimensions[get_column_letter(i)].width = 20
         ws.freeze_panes = "B6"
-        if nombre == nombres[0]:
+        if nombre == "Ventas del día":
             r = ws.max_row + 2
             for tit, items in notas:
                 ws.cell(row=r, column=1, value=tit).font = Font(bold=True)
