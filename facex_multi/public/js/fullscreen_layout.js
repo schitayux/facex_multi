@@ -37,6 +37,14 @@ body.facex-fullscreen-mode .cp-wrap {
   max-width: 1440px !important;
   margin-left: auto !important; margin-right: auto !important;
 }
+/* 2026-11-12: las pantallas FacEx fuerzan «.page-container { display:block
+   !important }» y eso volvía visibles las páginas que Frappe ya ocultó (las
+   oculta con style="display: none"): se veían encimadas el escritorio, Pedidos
+   en línea y Clásico. Esta regla, más específica, respeta lo que Frappe ocultó. */
+body.facex-fullscreen-mode .page-container[style*="display: none"],
+body.facex-fullscreen-mode .page-container[style*="display:none"] {
+  display: none !important;
+}
 `;
 	const style = document.createElement("style");
 	style.id = "fx-fullscreen-layout";
