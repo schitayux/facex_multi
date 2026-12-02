@@ -6090,6 +6090,26 @@ body.facex-fullscreen-mode .ef-main-layout {
 		});
 	}
 
+	// Pone en un Link el valor que trae el documento (nuevo, cargado, duplicado
+	// o releído del servidor) SIN pasar por set_value. set_value valida el link
+	// contra el servidor (asíncrono) y al terminar dispara el change → con una
+	// cotización recuperada eso podía correr _on_customer_change y reemplazar
+	// lista de precios, condición de pago y vendedor por los del cliente o del
+	// usuario, o dejar en el control el valor del documento anterior (Frappe
+	// ignora un set_value mientras otro está validando) y grabarlo después
+	// (_build_save_payload lee el control). El valor ya viene validado del
+	// servidor, así que basta con mostrarlo.
+	_set_ctrl_from_doc(fieldname, value) {
+		const ctrl = this.controls[fieldname];
+		if (!ctrl) return;
+		ctrl.inside_change_event = false;
+		if (ctrl.set_input) ctrl.set_input(value);
+		else ctrl.value = value;
+		ctrl.last_value = value;
+		if (ctrl.set_mandatory) ctrl.set_mandatory(value);
+		if (ctrl.set_invalid) ctrl.set_invalid();
+	}
+
 	_make_link_ctrl(fieldname, options_doctype, required) {
 		const $container = this.$body.find(`[data-ctrl="${fieldname}"]`);
 		if (!$container.length) return;
@@ -8787,9 +8807,7 @@ body.facex-fullscreen-mode .ef-main-layout {
 		this._load_naming_series_for_selected_establishment();
 
 		["customer", "payment_terms_template", "taxes_and_charges", "sales_partner"].forEach((f) => {
-			if (this.controls[f]) {
-				this.controls[f].set_value(d[f] || "");
-			}
+			this._set_ctrl_from_doc(f, d[f] || "");
 		});
 
 		this.$body.find("#ef-posting-date").val(d.posting_date || "");
@@ -8815,6 +8833,9 @@ body.facex-fullscreen-mode .ef-main-layout {
 		this._cod_prev_list = undefined;
 		this._cod_prev_terms = undefined;
 		this._customer_price_list = "";
+		// El selector de lista debe mostrar la lista del documento cargado (antes
+		// quedaba la del documento anterior / la del usuario).
+		this._sync_price_list_selector();
 		this._sync_currency_ui();
 
 		this._render_items();
