@@ -664,10 +664,8 @@ def _como(usuario: str):
         frappe.set_user(anterior)
 
 
-def crear_pedido(c, datos: dict) -> dict:
-    if datos.get("sitio_web"):  # campo trampa: lo llenan los robots
-        frappe.throw("No se pudo procesar el pedido.")
-    comprador = datos.get("comprador") or {}
+def _comprador_valido(comprador: dict) -> dict:
+    """Datos del comprador limpios y validados (los usa la página y la edición en FacEx)."""
     nombre = _texto(comprador.get("nombre"))
     empresa = _texto(comprador.get("empresa"))
     correo = _texto(comprador.get("correo")).lower()
@@ -681,6 +679,13 @@ def crear_pedido(c, datos: dict) -> dict:
         frappe.throw("Escriba su teléfono.")
     if nit != "CF" and not re.fullmatch(r"\d{1,12}K?", nit):
         frappe.throw("El NIT no es válido (solo números y, al final, K). Si no tiene, deje CF.")
+    return {"comprador_nombre": nombre, "empresa_cliente": empresa, "correo": correo, "telefono": telefono, "nit": nit}
+
+
+def crear_pedido(c, datos: dict) -> dict:
+    if datos.get("sitio_web"):  # campo trampa: lo llenan los robots
+        frappe.throw("No se pudo procesar el pedido.")
+    comprador = _comprador_valido(datos.get("comprador") or {})
 
     articulos = datos.get("articulos") or []
     if not isinstance(articulos, list) or not 1 <= len(articulos) <= MAX_LINEAS:
@@ -712,19 +717,16 @@ def crear_pedido(c, datos: dict) -> dict:
         "estado": "Recibido",
         "recibido_el": now_datetime(),
         "token": frappe.generate_hash(length=32),
-        "comprador_nombre": nombre,
-        "empresa_cliente": empresa,
-        "nit": nit,
-        "correo": correo,
-        "telefono": telefono,
+        **comprador,
         "direccion": _texto(datos.get("direccion"), 300),
         "comentario": _texto(datos.get("comentario"), 1000),
         "articulos": lineas,
     })
     p.insert(ignore_permissions=True)
     frappe.db.commit()
-    cotizar(p.name)
-    p.reload()
+    # 2026-11-12: el pedido queda «Recibido» = POR AUTORIZAR. La cotización
+    # (factura en borrador) se crea hasta que alguien lo autoriza en la
+    # pantalla Pedidos en línea (`autorizar_pedido`); antes se puede editar.
     _avisar(p)
     return {"pedido": p.name, "token": p.token}
 
@@ -776,6 +778,171 @@ def reintentar_cotizacion(pedido: str) -> dict:
     return {"estado": p.estado, "cotizacion": p.cotizacion}
 
 
+@frappe.whitelist()
+def autorizar_pedido(pedido: str) -> dict:
+    """Autoriza un pedido por autorizar: se crea su cotización (factura en borrador)."""
+    p = frappe.get_doc(PEDIDO, pedido)
+    _exigir(p.company, "pagina_web_acceso")
+    if p.estado != "Recibido":
+        frappe.throw(f"El pedido está {p.estado.lower()}: ya se autorizó o se cerró.")
+    cotizar(p.name)
+    p.reload()
+    if p.error or not p.cotizacion:
+        frappe.throw(f"No se pudo crear la cotización: {p.error or 'error desconocido'}")
+    p.add_comment("Info", f"Autorizado por {frappe.session.user}: se creó la cotización {p.cotizacion}.")
+    frappe.db.commit()
+    return {"estado": p.estado, "cotizacion": p.cotizacion, "aviso": f"Pedido autorizado: cotización {p.cotizacion}"}
+
+
+@frappe.whitelist()
+def editar_pedido(pedido: str, datos) -> dict:
+    """Edita un pedido POR AUTORIZAR (comprador, entrega, cliente FacEx y artículos).
+
+    `datos`: {comprador: {nombre, empresa, correo, telefono, nit}, direccion,
+    comentario, cliente, articulos: [{item_code, cantidad}]}.
+    En FacEx se puede poner cualquier producto de venta activo de la compañía
+    (no solo los publicados en la página)."""
+    p = frappe.get_doc(PEDIDO, pedido)
+    _exigir(p.company, "pagina_web_acceso")
+    if p.estado != "Recibido":
+        frappe.throw("Solo se pueden editar los pedidos por autorizar. Después se edita la cotización en FacEx.")
+    datos = json.loads(datos) if isinstance(datos, str) else (datos or {})
+
+    comprador = _comprador_valido(datos.get("comprador") or {})
+    # El cliente FacEx se elige después (pregunta CF / editar cliente); solo se
+    # cambia aquí si viene en los datos.
+    cliente = p.cliente
+    if "cliente" in datos:
+        cliente = _texto(datos.get("cliente"), 140) or None
+        if cliente:
+            _cliente_de_la_compania(cliente, p.company)
+
+    lineas, vistos = [], set()
+    for a in datos.get("articulos") or []:
+        codigo = _texto(a.get("item_code"), 160)
+        cantidad = flt(a.get("cantidad"))
+        if not codigo:
+            continue
+        i = frappe.db.get_value("Item", codigo, ["name", "item_name", "stock_uom", "disabled", "bfel_company", "is_sales_item"],
+                                as_dict=True)
+        if not i or i.disabled or not i.is_sales_item or i.bfel_company != p.company:
+            frappe.throw(f"El producto «{codigo}» no existe, está inactivo o no es de esta compañía.")
+        if i.name in vistos:
+            frappe.throw(f"«{i.item_name}» está dos veces: deje una sola línea con la cantidad total.")
+        if not 0 < cantidad <= MAX_CANTIDAD:
+            frappe.throw(f"La cantidad de «{i.item_name}» no es válida.")
+        vistos.add(i.name)
+        lineas.append({"item_code": i.name, "descripcion": i.item_name, "cantidad": cantidad, "uom": i.stock_uom})
+    if not 1 <= len(lineas) <= MAX_LINEAS:
+        frappe.throw("El pedido debe tener al menos un producto (máximo %s)." % MAX_LINEAS)
+
+    antes = {"articulos": [(a.item_code, flt(a.cantidad)) for a in p.articulos],
+             **{k: p.get(k) for k in (*comprador, "direccion", "comentario", "cliente")}}
+    p.update({**comprador, "direccion": _texto(datos.get("direccion"), 300),
+              "comentario": _texto(datos.get("comentario"), 1000), "cliente": cliente, "error": None})
+    p.set("articulos", lineas)
+    p.save(ignore_permissions=True)
+
+    cambios = [k for k in antes if k != "articulos" and (antes[k] or "") != (p.get(k) or "")]
+    if antes["articulos"] != [(a.item_code, flt(a.cantidad)) for a in p.articulos]:
+        cambios.append("artículos")
+    if cambios:
+        p.add_comment("Edit", f"Editado por {frappe.session.user} antes de autorizar: {', '.join(cambios)}.")
+    frappe.db.commit()
+    return {"ok": True, "aviso": "Pedido guardado" if cambios else "Sin cambios"}
+
+
+def _cliente_de_la_compania(cliente: str, company: str) -> str:
+    if not frappe.db.get_value("Customer", {"name": cliente, "bfel_company": company, "disabled": 0}, "name"):
+        frappe.throw("El cliente elegido no existe o no es de esta compañía.")
+    return cliente
+
+
+def _pedido_por_autorizar(pedido: str):
+    p = frappe.get_doc(PEDIDO, pedido)
+    _exigir(p.company, "pagina_web_acceso")
+    if p.estado != "Recibido":
+        frappe.throw("Solo se puede cambiar el cliente de un pedido por autorizar.")
+    return p
+
+
+@frappe.whitelist()
+def cliente_cf(pedido: str) -> dict:
+    """Pregunta «¿Consumidor Final?» → Sí: el pedido queda con un cliente CF a
+    nombre del comprador (se reutiliza si ya existe uno igual en la compañía)."""
+    p = _pedido_por_autorizar(pedido)
+    nombre = p.empresa_cliente or p.comprador_nombre
+    cliente = frappe.db.sql(
+        """SELECT name FROM `tabCustomer` WHERE bfel_company = %s AND customer_name = %s AND disabled = 0
+        AND IFNULL(bfel_id_receptor, 'CF') IN ('CF', 'C/F', '') LIMIT 1""",
+        (p.company, nombre),
+    )
+    cliente = cliente[0][0] if cliente else None
+    creado = False
+    if not cliente:
+        from facex_multi.api.customer import create_or_update_customer
+
+        c = _conf(p.company)
+        partes = (p.comprador_nombre or "").split(" ", 1)
+        datos = {
+            "customer_name": nombre,
+            "bfel_identificacion": "CF",
+            "bfel_id_receptor": "CF",
+            # Sin dirección: FacEx exige dirección + departamento juntos y la web solo
+            # trae una dirección libre (ya va en las notas de la cotización).
+            "contacto_nombre": partes[0],
+            "contacto_apellido": partes[1] if len(partes) > 1 else "",
+            "contacto_email": p.correo or "",
+            "contacto_telefono": p.telefono or "",
+        }
+        if c.lista_precios:
+            datos["default_price_list"] = c.lista_precios
+        if c.vendedor:
+            datos["default_sales_partner"] = c.vendedor
+        cliente = create_or_update_customer(frappe.as_json(datos), company=p.company)["name"]
+        creado = True
+    frappe.db.set_value(PEDIDO, p.name, {"cliente": cliente, "nit": "CF"})
+    p.add_comment("Edit", f"{frappe.session.user}: cliente Consumidor Final «{nombre}» ({'creado' if creado else 'existente'}).")
+    frappe.db.commit()
+    return {"cliente": cliente, "aviso": f"Cliente CF {'creado' if creado else 'asignado'}: {nombre}"}
+
+
+@frappe.whitelist()
+def asignar_cliente(pedido: str, cliente: str) -> dict:
+    """Pregunta «¿Consumidor Final?» → No: queda el cliente creado o editado en la ventana de cliente."""
+    p = _pedido_por_autorizar(pedido)
+    _cliente_de_la_compania(cliente, p.company)
+    nit = frappe.db.get_value("Customer", cliente, "bfel_id_receptor") or frappe.db.get_value("Customer", cliente, "tax_id")
+    valores = {"cliente": cliente}
+    if nit:
+        valores["nit"] = _texto(nit, 20).upper()
+    frappe.db.set_value(PEDIDO, p.name, valores)
+    p.add_comment("Edit", f"{frappe.session.user}: cliente FacEx «{cliente}».")
+    frappe.db.commit()
+    return {"cliente": cliente, "aviso": "Cliente asignado al pedido"}
+
+
+def _precios(company: str, items: list) -> dict:
+    """Precio de la lista de la página por producto, solo si está en la unidad del
+    producto (o sin unidad): con otra unidad ERPNext no lo aplica y saldría en 0."""
+    c = _conf(company)
+    if not c.lista_precios or not items:
+        return {}
+    return {r.item_code: flt(r.price_list_rate) for r in frappe.get_all(
+        "Item Price", filters={"price_list": c.lista_precios, "selling": 1, "item_code": ["in", list(items)[:200]]},
+        fields=["item_code", "price_list_rate", "uom"], order_by="valid_from asc")
+        if not r.uom or r.uom == frappe.get_cached_value("Item", r.item_code, "stock_uom")}
+
+
+@frappe.whitelist()
+def precios_pedido(pedido: str, items=None) -> dict:
+    """Precios para la ventana «Editar pedido» (total estimado)."""
+    p = frappe.get_doc(PEDIDO, pedido)
+    _exigir(p.company, "pagina_web_acceso")
+    items = json.loads(items) if isinstance(items, str) else (items or [])
+    return _precios(p.company, [str(i) for i in items if i])
+
+
 def cotizar(pedido: str):
     """Arma la cotización (factura en borrador) del pedido a nombre del usuario
     de pedidos en línea. Si algo falla, el pedido queda Recibido con el error."""
@@ -789,7 +956,10 @@ def cotizar(pedido: str):
         with _como(c.usuario):
             from facex_multi.api.invoice import get_defaults, save_draft
 
-            cliente = _cliente(c, p)
+            # Cliente elegido al editar el pedido (si sigue activo en la compañía) o por NIT/nombre.
+            elegido = p.cliente and frappe.db.get_value(
+                "Customer", {"name": p.cliente, "bfel_company": c.company, "disabled": 0}, "name")
+            cliente = elegido or _cliente(c, p)
             defaults = get_defaults(c.company)
             series = defaults.get("naming_series") or []
             est = (defaults.get("establishments") or [{}])[0].get("establecimiento_id")
@@ -857,6 +1027,8 @@ def _avisar(p):
     asunto = f"Pedido en línea {p.name}: {quien}"
     if p.cotizacion:
         asunto += f" (cotización {p.cotizacion})"
+    elif p.estado == "Recibido":
+        asunto += " — por autorizar"
     enqueue_create_notification(usuarios, {
         "type": "Alert",
         "subject": asunto,
@@ -935,6 +1107,15 @@ def pantalla(lista: str = "activos", company: str = None) -> dict:
                                      fields=["item_code", "descripcion", "cantidad", "uom"], order_by="idx asc")
         if p.cotizacion:
             p.total = frappe.db.get_value("Sales Invoice", p.cotizacion, "grand_total")
+        if p.cliente:
+            p.cliente_nombre = frappe.db.get_value("Customer", p.cliente, "customer_name")
+        if p.estado == "Recibido" and c.lista_precios and p.articulos:
+            # Por autorizar: total estimado con la lista de la página (la cotización lo recalcula).
+            precios = _precios(company, [a.item_code for a in p.articulos])
+            for a in p.articulos:
+                a.precio = precios.get(a.item_code)
+            p.total_estimado = sum(flt(a.precio) * flt(a.cantidad) for a in p.articulos)
+            p.sin_precio = sum(1 for a in p.articulos if a.precio is None)
     perms = get_facex_permissions_for_company(company)
     estado_envio = frappe.db.get_value(CONFIG, company, ["pagina_web_ultimo_envio", "pagina_web_estado"], as_dict=True) or {}
     return {
@@ -943,6 +1124,9 @@ def pantalla(lista: str = "activos", company: str = None) -> dict:
         "pedidos": pedidos,
         "cuantos": {k: frappe.db.count(PEDIDO, {"company": company, "estado": ["in", v]}) for k, v in LISTAS.items()},
         "puede_gestionar": cint(perms.get("pagina_web_gestionar")),
+        # Accesos de la barra superior de FacEx (mismos permisos que en Compras).
+        "accesos": {k: cint(perms.get(k)) for k in
+                    ("puede_facturar", "live_acceso", "puede_ver_menu_inventario", "puede_compras")},
         "ultimo_envio": str(estado_envio.get("pagina_web_ultimo_envio") or ""),
         "estado_envio": estado_envio.get("pagina_web_estado") or "",
     }
