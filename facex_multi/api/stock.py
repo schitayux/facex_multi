@@ -1138,6 +1138,9 @@ def _list_stock_movements(mode: str, company: str = None, from_date: str = None,
 
     from_date = from_date or get_first_day(today())
     to_date = to_date or get_last_day(today())
+    # Inicio de operación: lo anterior al corte es saldo inicial y no se lista.
+    from facex_multi.api.corte import acotar_periodo, corte_meta
+    from_date, corte = acotar_periodo(company, from_date, to_date)
 
     from facex_multi.api.permissions import get_facex_allowed_warehouses
     allowed = get_facex_allowed_warehouses(company)
@@ -1220,7 +1223,7 @@ def _list_stock_movements(mode: str, company: str = None, from_date: str = None,
 
     return {
         "from_date": str(from_date), "to_date": str(to_date), "rows": rows,
-        "can_view_costs": can_view_costs,
+        "can_view_costs": can_view_costs, **corte_meta(corte),
     }
 
 
@@ -1277,6 +1280,8 @@ def get_stock_entry_detail(name: str):
     doc = frappe.get_doc("Stock Entry", name)
     if doc.company not in (get_user_companies() or []):
         frappe.throw("No tiene permiso para operar sobre esta compañía.", frappe.PermissionError)
+    from facex_multi.api.stock_reports import _assert_despues_del_corte
+    _assert_despues_del_corte(doc.company, doc)
 
     from facex_multi.api.permissions import get_facex_allowed_warehouses
     allowed = get_facex_allowed_warehouses(doc.company)

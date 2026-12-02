@@ -63,6 +63,7 @@
   "reporte_auditoria_sistema",
   "reporte_ventas_vendedor",
   "reporte_cierre_general",
+  "reporte_trazabilidad",
   "comisionador",
   "analitica",
   "sb_compras",
@@ -598,6 +599,13 @@
    "fieldname": "reporte_cierre_general",
    "fieldtype": "Check",
    "label": "Cierre Diario General (Gerencia)"
+  },
+  {
+   "default": "0",
+   "description": "Informe «Trazabilidad de Inventario» (Gerencia, Reportes > Administración): ruta de cada código desde su primer ingreso (Bodega Central → Tránsito → Tienda → Venta), cuadres de consistencia del sistema y comparación contra un conteo físico. Solo lectura. Denegado por defecto.",
+   "fieldname": "reporte_trazabilidad",
+   "fieldtype": "Check",
+   "label": "Trazabilidad de Inventario (Gerencia)"
   },
   {
    "default": "0",
@@ -1612,7 +1620,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-11-25 12:00:00.000000",
+ "modified": "2026-12-01 16:34:23.994499",
  "modified_by": "Administrator",
  "module": "FacEx Multi",
  "name": "FacEx Settings",

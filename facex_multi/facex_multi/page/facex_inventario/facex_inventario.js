@@ -39,6 +39,7 @@ frappe.pages["facex-inventario"].on_page_show = function (wrapper) {
 	facex_multi.setup_back_guard({ to: "/app", is_dirty: () => (wrapper.facexInventario.entry_rows || []).length > 0 });
 	// Link de la notificación de Transformar con la página ya abierta.
 	wrapper.facexInventario._check_url_transformar();
+	wrapper.facexInventario._check_url_movimiento();
 };
 
 const INV_MOVEMENTS = [
@@ -565,6 +566,7 @@ class FacexInventario {
 				this._render_shell();
 				this._bind_trn_realtime();
 				this._check_url_transformar();
+				this._check_url_movimiento();
 			},
 			error: () => {
 				this.$body.html(`<div style="padding:40px;text-align:center;color:#e03e2d;">No se pudo cargar el módulo de Inventario.</div>`);
@@ -1051,6 +1053,7 @@ ${this._movement_audit_html(doc)}
 			method: cfg.api_list,
 			args: { company: this.defaults.company, from_date, to_date, warehouses: this._movement_wh_selected() },
 			callback: (r) => {
+				this._inv_corte(r.message, "#inv-m-from");
 				this._mov_rows = (r.message && r.message.rows) || [];
 				this._render_movement_estado_options();
 				this._paint_movement_rows();
@@ -2443,6 +2446,22 @@ ${[...base, ...extra].map((k) => `<label class="inv-ms-row"><input type="checkbo
 			$panel.find(".inv-filter-body").slideToggle(150);
 			$panel.toggleClass("inv-filter-collapsed");
 		});
+		// «Descripción (contiene)»: Enter consulta (botón Filtrar/Buscar del reporte).
+		this.$body.on("keydown", ".inv-desc-filter", (e) => {
+			if (e.key !== "Enter") return;
+			e.preventDefault();
+			this.$body.find("#inv-k-refresh, #inv-x-refresh, #inv-t-refresh, #inv-kp-refresh, #inv-val-refresh, #inv-ven-refresh, #inv-abc-refresh, #inv-ep-refresh, #inv-rt-refresh").first().trigger("click");
+		});
+	}
+
+	// Filtro «Descripción (contiene)» de los reportes: LIKE sobre nombre,
+	// descripción y código del artículo (lo aplica el servidor).
+	_desc_filter_html(id) {
+		return `<div><label class="inv-label">Descripción (contiene)</label><input type="text" id="${id}" class="inv-select inv-desc-filter" placeholder="p. ej. kuromi" autocomplete="off"></div>`;
+	}
+
+	_desc_val(id) {
+		return (this.$body.find(`#${id}`).val() || "").trim() || undefined;
 	}
 
 	// ──────────────────────────────────────────────
@@ -2482,6 +2501,7 @@ ${[...base, ...extra].map((k) => `<label class="inv-ms-row"><input type="checkbo
       <div id="inv-k-item-results" class="inv-autocomplete"></div>
       <input type="hidden" id="inv-k-item-code">
     </div>
+    ${this._desc_filter_html("inv-k-desc")}
   `, `<button type="button" id="inv-k-refresh" class="inv-btn inv-btn-primary">Filtrar</button>`)}
 
   <div id="inv-k-summary" style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:16px;"></div>
@@ -2741,6 +2761,23 @@ ${this._movement_audit_html(doc)}
 		});
 	}
 
+	// Inicio de operación (api/corte.py): con corte, los informes arrancan en esa
+	// fecha y lo anterior es saldo inicial al día previo, sin documentos — igual
+	// que la Trazabilidad. Ajusta «Desde» al período efectivo y deja el aviso.
+	_inv_corte(m, from_sel) {
+		const f = (d) => frappe.datetime.str_to_user(d);
+		this.$body.find(".inv-corte-note").remove();
+		if (!m || !m.corte_inventario) return;
+		this._inv_corte_fecha = m.corte_inventario;
+		const $from = from_sel ? this.$body.find(from_sel) : $();
+		if ($from.length) {
+			$from.attr("min", m.corte_inventario);
+			if (m.from_date && (!$from.val() || $from.val() < m.from_date)) $from.val(m.from_date);
+		}
+		this.$body.prepend(`<div class="inv-corte-note" style="margin:0 0 10px;padding:8px 12px;border:1px solid #bde3ff;background:#eef6ff;border-radius:6px;font-size:12.5px;color:#1d3557;">
+			<strong>Inicio de operación ${frappe.utils.escape_html(f(m.corte_inventario))}</strong> · lo anterior se muestra como saldo inicial al ${frappe.utils.escape_html(f(m.saldo_inicial_al))}, sin documentos.</div>`);
+	}
+
 	_load_kardex() {
 		const $table = this.$body.find("#inv-k-table");
 		$table.html(`<tr><td style="text-align:center;color:#adb5bd;padding:20px;">Cargando...</td></tr>`);
@@ -2754,11 +2791,13 @@ ${this._movement_audit_html(doc)}
 				movement_types: this._ms_values("inv-k-type"),
 				warehouse: whs,
 				item_code: this.$body.find("#inv-k-item-code").val(),
+				item_name: this._desc_val("inv-k-desc"),
 				establecimiento: this._establecimiento_param("inv-k-establecimiento"),
 				owners: this._owner_param("inv-k-owner"),
 			},
 			callback: (r) => {
 				const m = r.message || {};
+				this._inv_corte(m, "#inv-k-from");
 				this._kardex_set_tipos(m.tipos || []);
 				this._k_rows = m.rows || [];
 				this._k_groups = m.groups || [];
@@ -2996,6 +3035,7 @@ ${this._movement_audit_html(doc)}
       <div id="inv-x-item-results" class="inv-autocomplete"></div>
       <input type="hidden" id="inv-x-item-code">
     </div>
+    ${this._desc_filter_html("inv-x-desc")}
     ${this._exist_tab === "nonmoving" ? `
     <div>
       <label class="inv-label">Días sin salida</label>
@@ -3041,6 +3081,7 @@ ${this._movement_audit_html(doc)}
 			this.$body.find("#inv-x-establecimiento").val(f.est || "");
 			this.$body.find("#inv-x-item").val(f.item || "");
 			this.$body.find("#inv-x-item-code").val(f.item_code || "");
+			this.$body.find("#inv-x-desc").val(f.desc || "");
 			if (f.days) this.$body.find("#inv-x-days").val(f.days);
 			(f.groups || []).forEach((g) => this.$body.find(".inv-x-group-cb").filter((i, el) => el.value === g).prop("checked", true));
 			this._wh_sync_groups("x");
@@ -3064,6 +3105,7 @@ ${this._movement_audit_html(doc)}
 				est: $body.find("#inv-x-establecimiento").val(),
 				item: $body.find("#inv-x-item").val(),
 				item_code: $body.find("#inv-x-item-code").val(),
+				desc: $body.find("#inv-x-desc").val(),
 				days: $body.find("#inv-x-days").val(),
 				groups: this._exist_group_filter(),
 			};
@@ -3192,6 +3234,7 @@ ${this._movement_audit_html(doc)}
 			company: this.defaults.company,
 			warehouse: this._exist_wh_selected().length ? JSON.stringify(this._exist_wh_selected()) : undefined,
 			item_code: this.$body.find("#inv-x-item-code").val(),
+			item_name: this._desc_val("inv-x-desc"),
 			establecimiento: this._establecimiento_param("inv-x-establecimiento"),
 			item_groups: groups.length ? JSON.stringify(groups) : undefined,
 			days: this._exist_tab === "nonmoving" ? (this.$body.find("#inv-x-days").val() || 60) : undefined,
@@ -3209,6 +3252,7 @@ ${this._movement_audit_html(doc)}
 			method: `facex_multi.api.stock_reports.${method}`,
 			args: p,
 			callback: (r) => {
+				this._inv_corte(r.message);
 				const rows = (r.message && r.message.rows) || [];
 				if (tab === "nonmoving") {
 					rows.forEach((row) => {
@@ -3245,7 +3289,9 @@ ${this._movement_audit_html(doc)}
 			const BC = { "0-30 días": "#28a745", "31-60 días": "#ff9f43", "61-90 días": "#e08a2f", "+90 días": "#e03e2d", "Sin dato": "#adb5bd" };
 			return [prod, grupo, alm, qty,
 				{ k: "last_receipt_date", label: "Último Ingreso", width: "130px",
-					render: (r) => r.last_receipt_date ? esc(r.last_receipt_date) : "—" },
+					render: (r) => !r.last_receipt_date ? "—" : r.saldo_inicial
+						? `<span style="color:#6c757d;" title="Sin ingresos desde el inicio de operación">Saldo inicial ${esc(frappe.datetime.str_to_user(r.last_receipt_date))}</span>`
+						: esc(r.last_receipt_date) },
 				{ k: "days_in_stock", label: "Días", width: "70px", num: true,
 					render: (r) => r.days_in_stock == null ? "—" : r.days_in_stock },
 				{ k: "bucket", label: "Rango", width: "110px",
@@ -3255,7 +3301,8 @@ ${this._movement_audit_html(doc)}
 		const c = [prod, grupo, alm, qty];
 		if (cc) c.push({ k: "stock_value_calc", label: "Valor", width: "120px", num: true, money: true });
 		c.push({ k: "last_outgoing_date", label: "Última Salida", width: "140px",
-			render: (r) => r.last_outgoing_date ? esc(r.last_outgoing_date) : `<span style="color:#e03e2d;">Nunca</span>` });
+			render: (r) => r.last_outgoing_date ? esc(r.last_outgoing_date) : `<span style="color:#e03e2d;">${this._inv_corte_fecha
+				? `Sin salidas desde ${esc(frappe.datetime.str_to_user(this._inv_corte_fecha))}` : "Nunca"}</span>` });
 		return c;
 	}
 
@@ -3392,6 +3439,7 @@ ${this._movement_audit_html(doc)}
       <div id="inv-t-item-results" class="inv-autocomplete"></div>
       <input type="hidden" id="inv-t-item-code">
     </div>
+    ${this._desc_filter_html("inv-t-desc")}
     ${this._wh_ms_html("inv-t-warehouse")}
     ${this._sucursal_filter_html("inv-t-establecimiento")}
     ${this._owner_filter_html("inv-t-owner")}
@@ -3457,19 +3505,20 @@ ${this._movement_audit_html(doc)}
 		const warehouse = this._ms_values("inv-t-warehouse");
 		const establecimiento = this._establecimiento_param("inv-t-establecimiento");
 		const owners = this._owner_param("inv-t-owner");
+		const item_name = this._desc_val("inv-t-desc");
 		const $table = this.$body.find("#inv-t-table");
 		$table.html(`<tr><td style="text-align:center;color:#adb5bd;padding:20px;">Cargando...</td></tr>`);
 
 		if (this._traz_tab === "serial") {
 			frappe.call({
 				method: "facex_multi.api.stock_reports.get_serial_traceability",
-				args: { company: this.defaults.company, serial_no: search, item_code, warehouse, establecimiento, owners },
+				args: { company: this.defaults.company, serial_no: search, item_code, item_name, warehouse, establecimiento, owners },
 				callback: (r) => this._render_traz_serial((r.message && r.message.rows) || []),
 			});
 		} else {
 			frappe.call({
 				method: "facex_multi.api.stock_reports.get_batch_traceability",
-				args: { company: this.defaults.company, batch_no: search, item_code, warehouse, establecimiento, owners },
+				args: { company: this.defaults.company, batch_no: search, item_code, item_name, warehouse, establecimiento, owners },
 				callback: (r) => this._render_traz_batch((r.message && r.message.rows) || []),
 			});
 		}
@@ -3659,6 +3708,7 @@ ${rows.map(r => `<tr>
 			method: "facex_multi.api.stock_reports.get_kardex_producto", args: p,
 			callback: (r) => {
 				const m = r.message || {};
+				this._inv_corte(m, "#inv-kp-from");
 				const rows = m.rows || [];
 				const s = m.summary || {};
 				const $sum = this.$body.find("#inv-kp-summary");
@@ -3693,6 +3743,7 @@ ${rows.map(r => `<tr>
 		const filters = `
       <div><label class="inv-label">Almacén</label><select id="inv-val-warehouse" class="inv-select"><option value="">Todos</option>${this._wh_options_html()}</select></div>
       <div style="position:relative;"><label class="inv-label">Grupo de artículo</label><input type="text" id="inv-val-group" class="inv-select" placeholder="Grupo..."></div>
+      ${this._desc_filter_html("inv-val-desc")}
       ${this._sucursal_filter_html("inv-val-establecimiento")}
       ${cc ? this._cost_basis_select("inv-val-basis") : ""}`;
 		const actions = `<button type="button" id="inv-val-refresh" class="inv-btn inv-btn-primary">Filtrar</button>
@@ -3719,6 +3770,7 @@ ${rows.map(r => `<tr>
 			company: this.defaults.company,
 			warehouse: this.$body.find("#inv-val-warehouse").val(),
 			item_group: this.$body.find("#inv-val-group").val(),
+			item_name: this._desc_val("inv-val-desc"),
 			establecimiento: this._establecimiento_param("inv-val-establecimiento"),
 			cost_basis: this.$body.find("#inv-val-basis").val() || "estandar",
 		};
@@ -3767,6 +3819,7 @@ ${rows.map(r => `<tr>
       <div><label class="inv-label">Almacén</label><select id="inv-ven-warehouse" class="inv-select"><option value="">Todos</option>${this._wh_options_html()}</select></div>
       ${this._sucursal_filter_html("inv-ven-establecimiento")}
       ${this._report_item_filter("inv-ven-item", "inv-ven-item-code")}
+      ${this._desc_filter_html("inv-ven-desc")}
       <div><label class="inv-label">Días hacia adelante</label><input type="number" id="inv-ven-days" class="inv-select" value="30" min="0" style="width:120px;"></div>
       <div><label class="inv-label">&nbsp;</label><label style="display:flex;align-items:center;gap:6px;font-size:13px;"><input type="checkbox" id="inv-ven-expired" checked> Incluir vencidos</label></div>`;
 		const actions = `<button type="button" id="inv-ven-refresh" class="inv-btn inv-btn-primary">Filtrar</button>
@@ -3794,6 +3847,7 @@ ${rows.map(r => `<tr>
 			company: this.defaults.company,
 			warehouse: this.$body.find("#inv-ven-warehouse").val(),
 			item_code: this.$body.find("#inv-ven-item-code").val(),
+			item_name: this._desc_val("inv-ven-desc"),
 			establecimiento: this._establecimiento_param("inv-ven-establecimiento"),
 			days_ahead: this.$body.find("#inv-ven-days").val() || 30,
 			include_expired: this.$body.find("#inv-ven-expired").is(":checked") ? 1 : 0,
@@ -3835,6 +3889,7 @@ ${rows.map(r => `<tr>
       <div><label class="inv-label">Hasta</label><input type="date" id="inv-abc-to" class="inv-select" value="${frappe.datetime.get_today()}"></div>
       ${this._wh_ms_html("inv-abc-warehouse")}
       <div><label class="inv-label">Grupo de artículo</label><input type="text" id="inv-abc-group" class="inv-select" placeholder="Grupo..."></div>
+      ${this._desc_filter_html("inv-abc-desc")}
       ${this._sucursal_filter_html("inv-abc-establecimiento")}
       ${this._owner_filter_html("inv-abc-owner")}
       ${cc ? this._cost_basis_select("inv-abc-basis") : ""}`;
@@ -3865,6 +3920,7 @@ ${rows.map(r => `<tr>
 			to_date: this.$body.find("#inv-abc-to").val(),
 			warehouse: this._ms_values("inv-abc-warehouse"),
 			item_group: this.$body.find("#inv-abc-group").val(),
+			item_name: this._desc_val("inv-abc-desc"),
 			establecimiento: this._establecimiento_param("inv-abc-establecimiento"),
 			cost_basis: this.$body.find("#inv-abc-basis").val() || "estandar",
 			owners: this._owner_param("inv-abc-owner"),
@@ -3879,6 +3935,7 @@ ${rows.map(r => `<tr>
 			method: "facex_multi.api.stock_reports.get_stock_turnover_abc", args: this._rotacion_abc_params(),
 			callback: (r) => {
 				const m = r.message || {};
+				this._inv_corte(m, "#inv-abc-from");
 				const rows = m.rows || [];
 				const s = m.summary || {};
 				this.$body.find("#inv-abc-summary").html(`Clase A: <strong>${s.count_a || 0}</strong> · Clase B: <strong>${s.count_b || 0}</strong> · Clase C: <strong>${s.count_c || 0}</strong>${cc ? ` · Valor total de consumo: <strong>${this._money(s.total_consumo_valor)}</strong> (${frappe.utils.escape_html(s.cost_basis_label || "")})` : ""}`);
@@ -3907,6 +3964,7 @@ ${rows.map(r => `<tr>
       <div><label class="inv-label">Hasta</label><input type="date" id="inv-ep-to" class="inv-select" value="${frappe.datetime.month_end()}"></div>
       <div><label class="inv-label">Proveedor</label><input type="text" id="inv-ep-supplier" class="inv-select" placeholder="Nombre exacto del proveedor..."></div>
       ${this._report_item_filter("inv-ep-item", "inv-ep-item-code")}
+      ${this._desc_filter_html("inv-ep-desc")}
       ${this._sucursal_filter_html("inv-ep-establecimiento")}
       ${this._owner_filter_html("inv-ep-owner", "compras")}`;
 		const actions = `<button type="button" id="inv-ep-refresh" class="inv-btn inv-btn-primary">Filtrar</button>
@@ -3936,6 +3994,7 @@ ${rows.map(r => `<tr>
 			to_date: this.$body.find("#inv-ep-to").val(),
 			supplier: this.$body.find("#inv-ep-supplier").val(),
 			item_code: this.$body.find("#inv-ep-item-code").val(),
+			item_name: this._desc_val("inv-ep-desc"),
 			establecimiento: this._establecimiento_param("inv-ep-establecimiento"),
 			owners: this._owner_param("inv-ep-owner"),
 		};
@@ -3949,6 +4008,7 @@ ${rows.map(r => `<tr>
 			method: "facex_multi.api.stock_reports.get_receipts_by_supplier", args: this._entradas_proveedor_params(),
 			callback: (r) => {
 				const m = r.message || {};
+				this._inv_corte(m, "#inv-ep-from");
 				const rows = m.rows || [];
 				const s = m.summary || {};
 				this.$body.find("#inv-ep-summary").html(`Cantidad total: <strong>${frappe.format(s.total_qty || 0, { fieldtype: "Float" })}</strong>${cc ? ` · Monto neto total: <strong>${this._money(s.total_net)}</strong>` : ""}`);
@@ -5506,6 +5566,7 @@ ${rec.comentario ? `<div style="background:#fff8e1;border:1px solid #f5c518;bord
 			method: "facex_multi.api.stock.list_stock_entries_transform",
 			args: { company: this.defaults.company, from_date, to_date },
 			callback: (r) => {
+				this._inv_corte(r.message, "#inv-m-from");
 				const rows = (r.message && r.message.rows) || [];
 				if (!rows.length) {
 					$tbody.html(`<tr><td colspan="7" style="text-align:center;color:#adb5bd;padding:20px;">Sin transformaciones en este rango.</td></tr>`);
@@ -5660,6 +5721,29 @@ ${componentes.map((c) => `
 		window.history.replaceState(null, "", window.location.pathname + (qs ? `?${qs}` : ""));
 		if (!this._trn_access()) return;
 		this._open_transformar("mis", () => this._trn_view(name));
+	}
+
+	// /app/facex-inventario?movimiento=SAL-… (enlaces de los informes de FacEx:
+	// el documento se abre aquí, nunca en el escritorio de ERPNext).
+	_check_url_movimiento() {
+		if (!this.defaults) return;
+		const params = new URLSearchParams(window.location.search);
+		const name = params.get("movimiento");
+		if (!name) return;
+		params.delete("movimiento");
+		const qs = params.toString();
+		window.history.replaceState(null, "", window.location.pathname + (qs ? `?${qs}` : ""));
+		frappe.call({
+			method: "facex_multi.api.stock.get_stock_entry_detail",
+			args: { name },
+			freeze: true,
+			callback: (r) => {
+				const doc = r.message;
+				if (!doc) return;
+				if (MOVEMENT_CONFIG[doc.mode]) this._render_movement_result(doc);
+				else this._show_transformacion_detail(doc);
+			},
+		});
 	}
 
 	_open_transformar(tab, after) {
@@ -6310,6 +6394,7 @@ ${actions.length ? `<div style="display:flex;justify-content:flex-end;gap:8px;fl
       <div><label class="inv-label">Almacén</label>
         <select id="inv-rt-wh" class="inv-select"><option value="">Todos</option>${this._wh_options_html()}</select></div>
       ${this._report_item_filter("inv-rt-item", "inv-rt-item-code")}
+      ${this._desc_filter_html("inv-rt-desc")}
       ${scope_all ? user_select("inv-rt-creadores", "Usuario Creador") + user_select("inv-rt-autorizadores", "Usuario Autorizador") : ""}`;
 		const actions = `<button type="button" id="inv-rt-refresh" class="inv-btn inv-btn-primary">Filtrar</button>
       <button type="button" id="inv-rt-export" class="inv-btn inv-btn-secondary">Exportar a Excel</button>`;
@@ -6340,6 +6425,7 @@ ${actions.length ? `<div style="display:flex;justify-content:flex-end;gap:8px;fl
 			estado: this.$body.find("#inv-rt-estado").val(),
 			warehouse: this.$body.find("#inv-rt-wh").val(),
 			item_code: this.$body.find("#inv-rt-item-code").val(),
+			item_name: this._desc_val("inv-rt-desc"),
 			creadores: this.$body.find("#inv-rt-creadores").val() || [],
 			autorizadores: this.$body.find("#inv-rt-autorizadores").val() || [],
 		};
@@ -6354,6 +6440,7 @@ ${actions.length ? `<div style="display:flex;justify-content:flex-end;gap:8px;fl
 			args: this._rep_trn_params(),
 			callback: (r) => {
 				const m = r.message || {};
+				this._inv_corte(m, "#inv-rt-from");
 				const rows = m.rows || [];
 				const res = m.resumen || {};
 				this.$body.find("#inv-rt-summary").html(

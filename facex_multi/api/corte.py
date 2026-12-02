@@ -33,6 +33,10 @@ Dónde se aplica
       a su lista de condiciones. Son consultas crudas que no pasan por los
       hooks de permisos (y `frappe.get_all` tampoco), así que el corte va
       explícito en cada una.
+    - Informes de inventario (Trazabilidad, facex-inventario) y Analítica
+      (desde 2026-12-01/02): arrancan en la fecha de inicio de operación y todo
+      lo anterior es SALDO INICIAL al día previo (`acotar_periodo`). Los
+      asientos de stock no se tocan: saldo inicial + movimientos = existencia.
 
 Configuración (FacEx Configuracion Compania, una por compañía)
     fecha_inicio_operacion             Date       vacío = corte apagado
@@ -123,6 +127,36 @@ def corte_activo(company: str = None, user: str = None) -> bool:
 def get_corte_fecha(company: str = None, user: str = None):
     """La fecha de corte que aplica a ese usuario, o None."""
     return get_corte(company)["fecha"] if corte_activo(company, user) else None
+
+
+def acotar_periodo(company: str, desde, hasta=None, user: str = None) -> tuple:
+    """Informes con rango de fechas (inventario y analítica, decidido por el
+    usuario 2026-12-02, igual que la Trazabilidad): para quien está sujeto al
+    corte, el período nunca empieza antes de la fecha de inicio de operación;
+    lo anterior se ve como SALDO INICIAL al día previo, sin listar documentos.
+
+    Devuelve (desde_efectivo, corte) — corte en None si no aplica. Falla si el
+    período completo queda antes del inicio de operación.
+    """
+    corte = get_corte_fecha(company, user)
+    desde = getdate(desde) if desde else None
+    if corte and (desde is None or desde < corte):
+        desde = corte
+    if corte and hasta and getdate(hasta) < corte:
+        frappe.throw(
+            "El período termina antes de la fecha de inicio de operación ({0}). "
+            "Lo anterior se ve como saldo inicial al {1}.".format(
+                frappe.utils.formatdate(corte),
+                frappe.utils.formatdate(frappe.utils.add_days(corte, -1))),
+            title="Período anterior al inicio de operación",
+        )
+    return desde, corte
+
+
+def corte_meta(corte) -> dict:
+    """Lo que el front necesita para mostrar la tarjeta «Inicio de operación»."""
+    return {"corte_inventario": str(corte) if corte else "",
+            "saldo_inicial_al": str(frappe.utils.add_days(corte, -1)) if corte else ""}
 
 
 def get_corte_sql(company: str = None, alias: str = None, date_col: str = "posting_date",

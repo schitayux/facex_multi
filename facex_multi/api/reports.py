@@ -167,6 +167,7 @@ _REPORT_FLAGS = (
     "reporte_estados_cuenta", "reporte_antiguedad_saldos", "reporte_cotizaciones",
     "reporte_recibos_pagos", "reporte_crecimiento_ventas", "reporte_imprimir_recibo",
     "reporte_analisis_utilidad", "reporte_auditoria_sistema", "reporte_ventas_vendedor",
+    "reporte_trazabilidad",
 )
 
 

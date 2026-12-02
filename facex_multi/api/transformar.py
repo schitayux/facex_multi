@@ -687,6 +687,8 @@ def list_mis_transformaciones(company: str = None, estado: str = None, from_date
     if estado not in (BORRADOR, RECHAZADO):
         values["from_date"] = from_date or get_first_day(today())
         values["to_date"] = to_date or get_last_day(today())
+        from facex_multi.api.corte import acotar_periodo
+        values["from_date"], _ = acotar_periodo(company, values["from_date"], values["to_date"])
         cond += " AND DATE(t.fecha_creacion) BETWEEN %(from_date)s AND %(to_date)s"
     rows = frappe.db.sql(
         f"""SELECT {_LIST_FIELDS} FROM `tab{DOCTYPE}` t {_LIST_JOINS}
@@ -718,6 +720,8 @@ def list_resueltas_por_mi(company: str = None, from_date: str = None, to_date: s
         "company": company, "user": frappe.session.user,
         "from_date": from_date or get_first_day(today()), "to_date": to_date or get_last_day(today()),
     }
+    from facex_multi.api.corte import acotar_periodo
+    values["from_date"], _ = acotar_periodo(company, values["from_date"], values["to_date"])
     rows = frappe.db.sql(
         f"""SELECT {_LIST_FIELDS} FROM `tab{DOCTYPE}` t {_LIST_JOINS}
         WHERE t.company = %(company)s AND t.autorizado_por = %(user)s
@@ -740,7 +744,7 @@ def _parse_list(val):
 @frappe.whitelist()
 def get_transformaciones_report(company: str = None, from_date: str = None, to_date: str = None,
                                 estado: str = None, creadores=None, autorizadores=None,
-                                warehouse=None, item_code: str = None, detalle: int = 0):
+                                warehouse=None, item_code: str = None, detalle: int = 0, item_name: str = None):
     """Documentos Transformar del periodo (por fecha de creación) con creador y
     autorizador. Alcance «Solo lo creado por mí» → los que creó o resolvió."""
     company = _company(company)
@@ -750,6 +754,9 @@ def get_transformaciones_report(company: str = None, from_date: str = None, to_d
         "from_date": from_date or get_first_day(today()),
         "to_date": to_date or get_last_day(today()),
     }
+    # Inicio de operación: lo anterior al corte no se lista (api/corte.py).
+    from facex_multi.api.corte import acotar_periodo, corte_meta
+    values["from_date"], corte = acotar_periodo(company, values["from_date"], values["to_date"])
     cond = ["t.company = %(company)s", "DATE(t.fecha_creacion) BETWEEN %(from_date)s AND %(to_date)s"]
     if estado:
         cond.append("t.estado = %(estado)s")
@@ -770,6 +777,13 @@ def get_transformaciones_report(company: str = None, from_date: str = None, to_d
         cond.append("""(t.item_padre = %(item_code)s OR EXISTS (SELECT 1 FROM `tabFacEx Transformacion Item` ti
             WHERE ti.parent = t.name AND ti.item_code = %(item_code)s))""")
         values["item_code"] = item_code
+    if (item_name or "").strip():
+        # Descripción (contiene): el padre o algún hijo.
+        sub = ("SELECT xi.name FROM `tabItem` xi WHERE xi.item_name LIKE %(f_item_name)s"
+               " OR xi.description LIKE %(f_item_name)s OR xi.name LIKE %(f_item_name)s")
+        cond.append(f"""(t.item_padre IN ({sub}) OR EXISTS (SELECT 1 FROM `tabFacEx Transformacion Item` ti
+            WHERE ti.parent = t.name AND ti.item_code IN ({sub})))""")
+        values["f_item_name"] = f"%{item_name.strip()}%"
 
     allowed = get_facex_allowed_warehouses(company)
     whs = _parse_list(warehouse)
@@ -807,17 +821,18 @@ def get_transformaciones_report(company: str = None, from_date: str = None, to_d
     return {
         "rows": rows, "resumen": resumen, "can_view_costs": gate["can_view_costs"],
         "from_date": str(values["from_date"]), "to_date": str(values["to_date"]),
+        **corte_meta(corte),
     }
 
 
 @frappe.whitelist()
 def export_transformaciones_excel(company: str = None, from_date: str = None, to_date: str = None,
                                   estado: str = None, creadores=None, autorizadores=None,
-                                  warehouse=None, item_code: str = None):
+                                  warehouse=None, item_code: str = None, item_name: str = None):
     from facex_multi.api.stock_reports import _xlsx_response
 
     data = get_transformaciones_report(company, from_date, to_date, estado, creadores, autorizadores,
-                                       warehouse, item_code, detalle=1)
+                                       warehouse, item_code, detalle=1, item_name=item_name)
     if not data["rows"]:
         frappe.throw("No hay transformaciones para exportar con los filtros seleccionados.")
     cc = data["can_view_costs"]

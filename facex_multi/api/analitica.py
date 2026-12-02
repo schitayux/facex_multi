@@ -10,6 +10,12 @@ Cada pestaña tiene su endpoint y se pide al abrirla.
 Criterios comunes:
 - Venta = Sales Invoice validada (docstatus 1), sin devoluciones, de la
   compañía, desde el corte de inicio de operación (sin datos de prueba).
+- Período (2026-12-02, mismas reglas que inventario y Trazabilidad): para
+  quien está sujeto al corte, «Desde» nunca es anterior a la fecha de inicio
+  de operación y el «período anterior» de las comparaciones tampoco; si cae
+  completo antes, no hay comparación (variación vacía). Lo previo no es
+  operación. La cartera de crédito sigue la regla de facturas del corte
+  (saldos iniciales e historial visible).
 - Monto = grand_total (el total certificado ante la SAT manda), en la moneda de
   la compañía (× tipo de cambio de la factura; multimoneda, ver api/moneda.py).
 - Condición: Contra Entrega (marcada o con pago CE), Crédito (vence después
@@ -52,15 +58,29 @@ def _ctx(company=None, desde=None, hasta=None) -> frappe._dict:
     company = get_effective_company(company)
     if not get_facex_permissions_for_company(company).get("analitica"):
         frappe.throw(_("No tiene permiso para la Analítica."), frappe.PermissionError)
+    from facex_multi.api.corte import acotar_periodo
+
     hasta = getdate(hasta or today())
     desde = getdate(desde or add_days(hasta, -89))
+    desde, inicio = acotar_periodo(company, desde, hasta)
     if desde > hasta:
         frappe.throw(_("La fecha Desde no puede ser posterior a Hasta."))
     if date_diff(hasta, desde) > MAX_DIAS:
         frappe.throw(_("El período no puede pasar de {0} días.").format(MAX_DIAS))
     corte, cv = _c._corte_si(company, "si")
     return frappe._dict(company=company, desde=desde, hasta=hasta, corte=corte, cv=cv,
-                        dias=date_diff(hasta, desde) + 1)
+                        inicio=inicio, dias=date_diff(hasta, desde) + 1)
+
+
+def _anterior(ctx):
+    """(desde, hasta) del período anterior de igual duración, sin cruzar el
+    inicio de operación; None si cae completo antes (no hay con qué comparar)."""
+    d, h = add_days(ctx.desde, -ctx.dias), add_days(ctx.desde, -1)
+    if ctx.inicio:
+        if getdate(h) < ctx.inicio:
+            return None
+        d = max(getdate(d), ctx.inicio)
+    return d, h
 
 
 def _ventas(ctx, desde=None, hasta=None) -> list:
@@ -182,7 +202,8 @@ def get_resumen(company=None, desde=None, hasta=None) -> dict:
     ctx = _ctx(company, desde, hasta)
     gen = _genericos()
     rows = _ventas(ctx)
-    prev = _ventas(ctx, add_days(ctx.desde, -ctx.dias), add_days(ctx.desde, -1))
+    ant = _anterior(ctx)
+    prev = _ventas(ctx, *ant) if ant else []
     k, kp = _kpis_basicos(rows, gen), _kpis_basicos(prev, gen)
     for key in ("ventas", "tickets", "ticket_prom", "clientes"):
         k[f"{key}_var"] = _var(k[key], kp[key])
@@ -411,7 +432,8 @@ def get_productos(company=None, desde=None, hasta=None) -> dict:
         a["ultima"] = max(a["ultima"] or ln.posting_date, ln.posting_date)
         nombres[ln.item_code] = (ln.item_name, ln.item_group)
     prev = Counter()
-    for ln in _lineas(ctx, add_days(ctx.desde, -ctx.dias), add_days(ctx.desde, -1)):
+    ant = _anterior(ctx)
+    for ln in (_lineas(ctx, *ant) if ant else []):
         prev[ln.item_code] += flt(ln.qty)
 
     stock = {r.item_code: r for r in frappe.db.sql(
@@ -699,6 +721,9 @@ def get_contexto(company=None) -> dict:
         f"""SELECT MIN(si.posting_date) FROM `tabSales Invoice` si
             WHERE si.company = %(company)s AND si.docstatus = 1 AND {ctx.corte}""",
         {"company": ctx.company, **ctx.cv})[0][0]
+    if primera and ctx.inicio and getdate(primera) < ctx.inicio:
+        primera = ctx.inicio
     return {"company": ctx.company, "hoy": today(),
             "user_fullname": frappe.utils.get_fullname(frappe.session.user),
-            "primera_venta": str(primera) if primera else None}
+            "primera_venta": str(primera) if primera else None,
+            "inicio_operacion": str(ctx.inicio) if ctx.inicio else None}

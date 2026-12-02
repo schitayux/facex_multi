@@ -1139,6 +1139,18 @@ class EFastSalePage {
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
               <span>Auditoría de Sistema</span>
             </button>
+            <button class="ef-report-nav-btn" data-report="inventory_trace">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="5" cy="6" r="2.5"/><circle cx="19" cy="18" r="2.5"/><path d="M7.5 6H15a3 3 0 0 1 0 6H9a3 3 0 0 0 0 6h7.5"/></svg>
+              <span>Trazabilidad de Inventario</span>
+            </button>
+            <button class="ef-report-nav-btn" data-report="inventory_flow">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><rect x="2" y="9" width="5" height="6" rx="1"/><rect x="9.5" y="9" width="5" height="6" rx="1"/><rect x="17" y="9" width="5" height="6" rx="1"/><line x1="7" y1="12" x2="9.5" y2="12"/><line x1="14.5" y1="12" x2="17" y2="12"/></svg>
+              <span>Trazabilidad General</span>
+            </button>
+            <button class="ef-report-nav-btn" data-report="inventory_new">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 22V12"/><path d="M12 12C12 7 8 4 3 4c0 5 4 8 9 8z"/><path d="M12 14c0-4 3-7 8-7 0 4-3 7-8 7z"/></svg>
+              <span>Códigos Nuevos</span>
+            </button>
           </div>
         </div>
 
@@ -1257,6 +1269,42 @@ class EFastSalePage {
           <div class="ef-rep-filter ef-filter-warehouse" style="display: flex; flex-direction: column; gap: 4px; width: 200px;">
             <label class="ef-label" style="font-weight: 700; font-size: 10px;">Bodega / Almacén</label>
             <div id="ef-rep-warehouse-ctrl" class="ef-link-ctrl" style="min-height: 32px;"></div>
+          </div>
+
+          <!-- nombre / descripción del producto (contiene) -->
+          <div class="ef-rep-filter ef-filter-item-name" style="display: flex; flex-direction: column; gap: 4px; width: 200px;">
+            <label class="ef-label" style="font-weight: 700; font-size: 10px;">Nombre (contiene)</label>
+            <input type="text" id="ef-rep-item-name" class="ef-input" placeholder="p. ej. kuromi" style="padding: 6px 10px;" />
+          </div>
+
+          <!-- vista de Trazabilidad General -->
+          <div class="ef-rep-filter ef-filter-trz-vista" style="display: flex; flex-direction: column; gap: 4px; width: 190px;">
+            <label class="ef-label" style="font-weight: 700; font-size: 10px;">Vista</label>
+            <select id="ef-rep-trz-vista" class="ef-select" style="padding: 6px 10px;">
+              <option value="codigo">Por código (etapas)</option>
+              <option value="bodega">Por código y bodega</option>
+            </select>
+          </div>
+
+          <!-- conteo físico guardado (Trazabilidad de Inventario) -->
+          <div class="ef-rep-filter ef-filter-conteo-guardado" style="display: flex; flex-direction: column; gap: 4px; width: 260px;">
+            <label class="ef-label" style="font-weight: 700; font-size: 10px;">Conteo físico guardado</label>
+            <select id="ef-rep-conteo-guardado" class="ef-select" style="padding: 6px 10px;">
+              <option value="">— Ninguno —</option>
+            </select>
+          </div>
+
+          <!-- conteo físico (Trazabilidad de Inventario): CSV con código y conteo -->
+          <div class="ef-rep-filter ef-filter-conteo" style="display: flex; flex-direction: column; gap: 4px; width: 260px;">
+            <label class="ef-label" style="font-weight: 700; font-size: 10px;">Conteo físico (CSV, opcional)</label>
+            <div style="display:flex; gap:6px; align-items:center;">
+              <label class="ef-btn ef-btn-secondary" style="padding: 6px 10px; font-size: 11px; margin:0; cursor:pointer; white-space:nowrap;">
+                Cargar archivo
+                <input type="file" id="ef-rep-conteo-file" accept=".csv,.txt,text/csv" style="display:none;" />
+              </label>
+              <span id="ef-rep-conteo-label" style="font-size: 11px; color: var(--ef-text-muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1;">Sin conteo</span>
+              <button type="button" id="ef-rep-conteo-clear" class="ef-btn ef-btn-secondary" style="padding: 4px 8px; font-size: 11px; display:none;" title="Quitar el conteo">✕</button>
+            </div>
           </div>
 
           <!-- sales partner (vendedor) filter -->
@@ -1449,6 +1497,18 @@ class EFastSalePage {
           <div id="ef-report-empty" class="ef-empty-state" style="display: none; padding: 40px 20px;">
             <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" style="color: var(--ef-text-muted); margin-bottom: 12px;"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
             <p>No se encontraron registros coincidentes con los filtros seleccionados.</p>
+          </div>
+
+          <!-- Pie fijo de Trazabilidad de Inventario: recomendaciones de control. -->
+          <div id="ef-report-trz-footer" class="ef-trz-footer" style="display: none;">
+            <div class="ef-trz-footer-title">Recomendaciones de control de inventario</div>
+            <ol>
+              <li><b>Recepción ciega.</b> Que la tienda escriba lo que contó sin ver lo que se envió. Así se separa una falta de Bodega Central de una falta en la tienda; una recepción registrada a los pocos minutos del envío casi seguro no se contó.</li>
+              <li><b>Conteos cíclicos semanales</b> de 20 a 30 códigos por tienda, para saber en qué semana empieza a faltar mercadería en lugar de acumular meses de diferencias.</li>
+              <li><b>Pasar docenas a sueltas siempre con Transformación.</b> Nunca abrir docenas sin documento ni dejar la salida en borrador.</li>
+              <li><b>Los conteos se cargan con Reajuste de Inventario, nunca como ingreso.</b> Un ingreso se suma a lo que el sistema ya tenía y lo cuenta dos veces.</li>
+              <li><b>Limpiar borradores</b> (validarlos o eliminarlos) y quitar la venta desde bodegas de tránsito a los usuarios que todavía la tengan.</li>
+            </ol>
           </div>
           
         </div>
@@ -2543,6 +2603,8 @@ class EFastSalePage {
 			grupo: ctrl(this.rep_item_group_ctrl),
 			proveedor: ctrl(this.rep_supplier_ctrl),
 			bodegas: list(this.rep_warehouse_ctrl),
+			nombre: val("#ef-rep-item-name"),
+			vista: val("#ef-rep-trz-vista"),
 			usuarios: list(this.rep_owner_ctrl),
 			vendedores: list(this.rep_sales_partner_ctrl),
 		};
@@ -2569,6 +2631,8 @@ class EFastSalePage {
 		set("#ef-rep-doc-type", p.tipo);
 		set("#ef-rep-year", p.anio);
 		set("#ef-rep-month", p.mes);
+		set("#ef-rep-item-name", p.nombre);
+		set("#ef-rep-trz-vista", p.vista);
 		set("#ef-rep-cost-basis", p.costo);
 		set_ctrl(this.rep_customer_ctrl, p.cliente);
 		set_ctrl(this.rep_item_ctrl, p.item);
@@ -5088,6 +5152,68 @@ body.facex-fullscreen-mode .ef-main-layout {
   align-items: center; justify-content: center;
   min-height: 300px; color: var(--ef-text-muted); gap: 12px; padding: 40px;
 }
+/* ── Trazabilidad de Inventario (Reportes > Administración) ───────────── */
+.ef-trz-cuadres { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px; }
+.ef-trz-cuadre { border: 1px solid var(--ef-border); border-left: 4px solid var(--ef-success); border-radius: 8px; padding: 10px 12px; background: var(--ef-card); }
+.ef-trz-cuadre.ef-trz-alert { border-left-color: var(--ef-warning); }
+.ef-trz-cuadre-head { display: flex; gap: 8px; align-items: flex-start; font-size: 12px; font-weight: 700; color: var(--ef-text); }
+.ef-trz-badge { flex: 0 0 auto; font-size: 10px; font-weight: 800; padding: 2px 7px; border-radius: 10px; color: #fff; background: var(--ef-success); }
+.ef-trz-alert .ef-trz-badge { background: var(--ef-warning); }
+.ef-trz-cuadre-sum { font-size: 11.5px; color: var(--ef-text-muted); margin-top: 4px; line-height: 1.45; }
+.ef-trz-cuadre details { margin-top: 6px; font-size: 11px; }
+.ef-trz-cuadre summary { cursor: pointer; color: var(--ef-primary); font-weight: 600; }
+.ef-trz-cuadre ul { margin: 6px 0 0; padding-left: 16px; max-height: 180px; overflow-y: auto; }
+.ef-trz-cuadre li { margin-bottom: 3px; line-height: 1.4; }
+.ef-trz-code { color: var(--ef-primary); font-weight: 700; cursor: pointer; text-decoration: underline dotted; background: none; border: 0; padding: 0; font: inherit; }
+.ef-trz-neg { color: var(--ef-danger); font-weight: 700; }
+.ef-trz-pos { color: var(--ef-success); font-weight: 700; }
+.ef-trz-flag { display: inline-block; margin-left: 4px; font-size: 10px; font-weight: 800; color: #fff; background: var(--ef-warning); border-radius: 8px; padding: 0 6px; cursor: help; }
+.ef-trz-footer { margin: 0; padding: 16px 20px 20px; border-top: 1px solid var(--ef-border); background: #fafbfd; }
+.ef-trz-footer-title { font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: .6px; color: var(--ef-text-muted); margin-bottom: 8px; }
+.ef-trz-footer ol { margin: 0; padding-left: 20px; font-size: 12px; color: var(--ef-text); line-height: 1.55; }
+.ef-trz-footer li { margin-bottom: 4px; }
+.ef-trz-cuadres-wrap > summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ef-trz-cuadres-wrap > summary::-webkit-details-marker { display: none; }
+.ef-trz-cuadres-wrap > summary::before { content: "▸"; color: var(--ef-primary); font-size: 13px; transition: transform .15s; }
+.ef-trz-cuadres-wrap[open] > summary::before { transform: rotate(90deg); }
+.ef-trz-cuadres-title { font-size: 13px; font-weight: 800; color: #153375; }
+.ef-trz-cuadres-hint { font-size: 11px; color: var(--ef-text-muted); }
+.ef-trz-cuadres-wrap[open] .ef-trz-cuadres-hint { display: none; }
+/* Detalle tipo hoja de cálculo: cuadrícula, encabezado y primera columna congelados. */
+#ef-report-table.ef-trz-grid { border-collapse: separate; border-spacing: 0; font-size: 11.5px; }
+#ef-report-table.ef-trz-grid th.ef-th { position: sticky; top: 0; z-index: 3; background: #e8eef7; white-space: normal;
+  line-height: 1.2; font-size: 10px; letter-spacing: .2px; padding: 6px 6px; vertical-align: bottom; text-align: center;
+  border-right: 1px solid #d3dbe8; border-bottom: 2px solid #b9c6da; }
+#ef-report-table.ef-trz-grid th.ef-th.ef-trz-group { background: #153375; color: #fff; border-bottom: 1px solid #0f2757; font-size: 10.5px; }
+#ef-report-table.ef-trz-grid td.ef-td { padding: 4px 6px; border-right: 1px solid var(--ef-border); border-bottom: 1px solid var(--ef-border); }
+#ef-report-table.ef-trz-grid td.ef-td-num { font-family: monospace; white-space: nowrap; }
+#ef-report-table.ef-trz-grid tbody tr:nth-child(even) td { background: #f8fafc; }
+#ef-report-table.ef-trz-grid tbody tr:hover td { background: #eef4ff; }
+#ef-report-table.ef-trz-grid .ef-trz-stick { position: sticky; left: 0; z-index: 2; background: var(--ef-card); box-shadow: 1px 0 0 var(--ef-border); }
+#ef-report-table.ef-trz-grid tbody tr:nth-child(even) td.ef-trz-stick { background: #f8fafc; }
+#ef-report-table.ef-trz-grid th.ef-trz-stick { z-index: 4; background: #e8eef7; }
+#ef-report-table.ef-trz-grid th.ef-trz-group.ef-trz-stick { background: #153375; }
+#ef-report-table.ef-trz-grid .ef-trz-desc { min-width: 180px; max-width: 240px; white-space: normal; font-size: 11px; line-height: 1.3; }
+#ef-report-table.ef-trz-grid td.ef-trz-sep, #ef-report-table.ef-trz-grid th.ef-trz-sep { border-left: 2px solid #b9c6da; }
+#ef-report-table.ef-trz-grid tr.ef-trz-total td { font-weight: 700; background: #eef2f8 !important; border-top: 2px solid #b9c6da; }
+#ef-report-table.ef-trz-grid td[data-c] { cursor: help; text-decoration: underline dotted #9fb0c8; text-underline-offset: 3px; }
+#ef-report-table.ef-trz-grid td[data-c].ef-trz-cell-on { outline: 2px solid var(--ef-primary); outline-offset: -2px; }
+.ef-trz-pop { position: fixed; z-index: 1060; width: 460px; max-width: calc(100vw - 24px); max-height: 380px; display: flex; flex-direction: column;
+  background: var(--ef-card); border: 1px solid var(--ef-border); border-radius: 10px; box-shadow: 0 10px 30px rgba(15,23,42,.22); font-size: 11.5px; }
+.ef-trz-pop-head { padding: 8px 12px; border-bottom: 1px solid var(--ef-border); display: flex; gap: 8px; align-items: baseline; }
+.ef-trz-pop-head b { color: #153375; }
+.ef-trz-pop-head .ef-trz-pop-x { margin-left: auto; border: 0; background: none; cursor: pointer; font-size: 14px; color: var(--ef-text-muted); }
+.ef-trz-pop-body { overflow: auto; padding: 4px 0; }
+.ef-trz-pop table { width: 100%; border-collapse: collapse; }
+.ef-trz-pop td { padding: 4px 10px; border-bottom: 1px solid #eef1f5; vertical-align: top; }
+.ef-trz-pop td.q { text-align: right; font-family: monospace; white-space: nowrap; font-weight: 700; }
+.ef-trz-pop-foot { padding: 6px 12px; border-top: 1px solid var(--ef-border); color: var(--ef-text-muted); font-size: 10.5px; }
+.ef-trz-ruta { width: 100%; border-collapse: collapse; font-size: 11.5px; }
+.ef-trz-ruta th { text-align: left; font-size: 10px; text-transform: uppercase; color: var(--ef-text-muted); border-bottom: 1px solid var(--ef-border); padding: 6px; position: sticky; top: 0; background: var(--ef-card); }
+.ef-trz-ruta td { border-bottom: 1px solid var(--ef-border); padding: 6px; vertical-align: top; }
+.ef-trz-ruta td.num { text-align: right; font-family: monospace; white-space: nowrap; }
+.ef-trz-stage { display: inline-block; font-size: 10px; font-weight: 700; padding: 1px 7px; border-radius: 9px; background: var(--ef-bg); border: 1px solid var(--ef-border); white-space: nowrap; }
+
 .ef-stat-card {
   background: var(--ef-card); border: 1px solid var(--ef-border);
   border-radius: var(--ef-radius); padding: 16px; text-align: center;
@@ -5499,6 +5625,9 @@ body.facex-fullscreen-mode .ef-main-layout {
   #ef-report-filters .ef-filter-item,
   #ef-report-filters .ef-filter-supplier,
   #ef-report-filters .ef-filter-warehouse,
+  #ef-report-filters .ef-filter-conteo,
+  #ef-report-filters .ef-filter-conteo-guardado,
+  #ef-report-filters .ef-filter-item-name,
   #ef-report-filters .ef-filter-owners,
   #ef-report-filters .ef-filter-price-list,
   #ef-report-filters .ef-filter-cost-basis,
@@ -8116,6 +8245,9 @@ body.facex-fullscreen-mode .ef-main-layout {
 			utility_analysis:      "reporte_analisis_utilidad",
 			system_audit:          "reporte_auditoria_sistema",
 			sales_by_seller:       "reporte_ventas_vendedor",
+			inventory_trace:       "reporte_trazabilidad",
+			inventory_flow:        "reporte_trazabilidad",
+			inventory_new:         "reporte_trazabilidad",
 		};
 	}
 
@@ -11888,6 +12020,18 @@ body.facex-fullscreen-mode .ef-main-layout {
 			system_audit: {
 				title: "Auditoría de Sistema",
 				desc: "Resumen por usuario (cantidad y monto) de Cotizaciones, Facturas No Enviar/Enviar, Pagos Aplicados y Guías Pendientes de Liquidar, por rango de fechas."
+			},
+			inventory_trace: {
+				title: "Trazabilidad de Inventario",
+				desc: "Para una bodega: cuadres de consistencia del sistema y, por código, de dónde vino y a dónde fue cada unidad (saldo inicial, recibido, enviado, ventas, salidas) hasta la fecha de corte. Cargue un conteo físico para ver las diferencias. Clic en un código para ver su ruta completa desde el primer ingreso. Solo lectura."
+			},
+			inventory_new: {
+				title: "Códigos Nuevos",
+				desc: "Solo los códigos que nacieron dentro del rango: su primer movimiento de inventario en la compañía es desde la Fecha Inicio (p. ej. 01-10-2026), así que no hay historia anterior que reconstruir. Muestra cuándo, con qué documento, en qué bodega y quién le dio vida, y su recorrido por etapa o por bodega desde saldo cero. Solo lectura."
+			},
+			inventory_flow: {
+				title: "Trazabilidad General",
+				desc: "Recorrido de cada código por etapa: cuánto dio de alta Producción, cuánto transformó y trasladó; cuánto recibió Bodega Central, cuánto envió a tiendas y rutas y cuánto le devolvieron; cuánto recibió, devolvió y vendió cada tienda, y la existencia final. «Por código y bodega» muestra de dónde recibió y a dónde envió cada bodega. Las unidades son las de inventario de cada código. Solo lectura."
 			}
 		};
 
@@ -12340,6 +12484,18 @@ body.facex-fullscreen-mode .ef-main-layout {
 			this.$body.find(".ef-filter-company, .ef-filter-price-list, .ef-filter-cost-basis, .ef-filter-solo-precio, .ef-filter-item, .ef-filter-item-group, .ef-filter-supplier").show();
 		} else if (report_id === "system_audit") {
 			this.$body.find(".ef-filter-company, .ef-filter-date").show();
+		} else if (report_id === "inventory_trace") {
+			this.$body.find(".ef-filter-company, .ef-filter-date, .ef-filter-warehouse, .ef-filter-item, .ef-filter-item-group, .ef-filter-item-name, .ef-filter-conteo, .ef-filter-conteo-guardado").show();
+			this.$body.find("#ef-report-chart-container").show();
+			this._trz_bind_conteo();
+			this._trz_load_conteos_guardados();
+		} else if (report_id === "inventory_flow" || report_id === "inventory_new") {
+			this.$body.find(".ef-filter-company, .ef-filter-date, .ef-filter-warehouse, .ef-filter-item, .ef-filter-item-group, .ef-filter-item-name, .ef-filter-trz-vista").show();
+			if (report_id === "inventory_new") {
+				this.$body.find(".ef-filter-conteo, .ef-filter-conteo-guardado").show();
+				this._trz_bind_conteo();
+				this._trz_load_conteos_guardados();
+			}
 		} else if (report_id === "sales_by_seller") {
 			this.$body.find(".ef-filter-company, .ef-filter-date, .ef-filter-sales-partner, .ef-filter-establecimiento").show();
 			this.$body.find("#ef-report-chart-container").show();
@@ -12352,6 +12508,8 @@ body.facex-fullscreen-mode .ef-main-layout {
 		}
 
 		this.$body.find("#ef-rep-filters-toggle").toggle(report_id !== "print_receipt");
+		this.$body.find("#ef-report-trz-footer").toggle(["inventory_trace", "inventory_flow", "inventory_new"].includes(report_id));
+		$("#ef-trz-pop").hide();
 
 		// Usuario Creador: selección múltiple, aplica a todos los reportes
 		// transaccionales (todos menos el recibo de impresión, que no es un
@@ -12364,7 +12522,7 @@ body.facex-fullscreen-mode .ef-main-layout {
 		// «Toda la compañía»: en los otros alcances el backend ya fija qué ve.
 		const _veTodo = (this.perms || {}).alcance_ventas === "Toda la compañía";
 		// Ventas por Vendedor ve toda la compañía por diseño y filtra por vendedor.
-		if (report_id && report_id !== "print_receipt" && report_id !== "utility_analysis" && report_id !== "sales_by_seller" && _veTodo) {
+		if (report_id && report_id !== "print_receipt" && report_id !== "utility_analysis" && report_id !== "sales_by_seller" && report_id !== "inventory_trace" && report_id !== "inventory_flow" && report_id !== "inventory_new" && _veTodo) {
 			this.$body.find(".ef-filter-owners").show();
 		} else {
 			this.$body.find(".ef-filter-owners").hide();
@@ -12445,6 +12603,37 @@ body.facex-fullscreen-mode .ef-main-layout {
 		} else if (report_id === "sales_by_seller") {
 			method = "facex_multi.api.reports.get_sales_by_seller";
 			args = { start_date, end_date, sales_partners, establecimiento };
+		} else if (report_id === "inventory_trace") {
+			const whs = (Array.isArray(warehouse) ? warehouse : [warehouse]).filter(Boolean);
+			if (whs.length !== 1) {
+				frappe.msgprint({
+					title: __("Filtro Requerido"),
+					message: __("Seleccione una (y solo una) bodega para ver su trazabilidad."),
+					indicator: "orange"
+				});
+				return;
+			}
+			const conteo_guardado = this.$body.find("#ef-rep-conteo-guardado").val() || "";
+			method = "facex_multi.api.trazabilidad.get_trazabilidad_inventario";
+			args = { start_date, end_date, warehouse: whs, item_code, item_group,
+				item_name: (this.$body.find("#ef-rep-item-name").val() || "").trim(),
+				conteo_guardado,
+				conteo: (!conteo_guardado && this._trz_conteo) ? JSON.stringify(this._trz_conteo.map) : "" };
+		} else if (report_id === "inventory_flow" || report_id === "inventory_new") {
+			if (report_id === "inventory_new" && !start_date) {
+				frappe.msgprint({ title: __("Filtro Requerido"), message: __("Indique en Fecha Inicio desde cuándo se consideran códigos nuevos (p. ej. 01-10-2026)."), indicator: "orange" });
+				return;
+			}
+			method = report_id === "inventory_new"
+				? "facex_multi.api.trazabilidad.get_codigos_nuevos"
+				: "facex_multi.api.trazabilidad.get_trazabilidad_general";
+			args = { start_date, end_date, warehouse, item_code, item_group,
+				item_name: (this.$body.find("#ef-rep-item-name").val() || "").trim(),
+				vista: this.$body.find("#ef-rep-trz-vista").val() || "codigo" };
+			if (report_id === "inventory_new") {
+				args.conteo_guardado = this.$body.find("#ef-rep-conteo-guardado").val() || "";
+				args.conteo = (!args.conteo_guardado && this._trz_conteo) ? JSON.stringify(this._trz_conteo.map) : "";
+			}
 		}
 
 		// Si el filtro de compañía está en "Todas" (vacío), el backend resolverá por permisos del usuario
@@ -12501,6 +12690,14 @@ body.facex-fullscreen-mode .ef-main-layout {
 	// vista Tarjetas en móvil pueda mostrar «Etiqueta … valor». Respeta colspan.
 	_rep_label_cells() {
 		const labels = [];
+		// Encabezados de dos filas: las celdas con rowspan de la primera fila
+		// (p. ej. Código / Descripción) van antes que las de la última.
+		const $hrows = this.$body.find("#ef-report-thead > tr");
+		if ($hrows.length > 1) {
+			$hrows.first().children("th").each((_, th) => {
+				if (parseInt(th.getAttribute("rowspan") || "1", 10) > 1) labels.push((th.textContent || "").replace(/\s+/g, " ").trim());
+			});
+		}
 		this.$body.find("#ef-report-thead tr:last > th").each((_, th) => {
 			const span = parseInt(th.getAttribute("colspan") || "1", 10) || 1;
 			const text = (th.textContent || "").replace(/\s+/g, " ").trim();
@@ -12560,7 +12757,7 @@ body.facex-fullscreen-mode .ef-main-layout {
 		$kpis.empty();
 		$empty.hide();
 		// Reset: sólo algunos reportes anchos fuerzan scroll horizontal (ver más abajo).
-		this.$body.find("#ef-report-table").css("min-width", "");
+		this.$body.find("#ef-report-table").css("min-width", "").removeClass("ef-trz-grid");
 
 		this._last_report_data = data;
 		this._last_report_id = report_id;
@@ -13253,6 +13450,10 @@ body.facex-fullscreen-mode .ef-main-layout {
 
 		} else if (report_id === "sales_by_seller") {
 			this._render_sales_by_seller(data, $kpis, $thead, $tbody, $empty);
+		} else if (report_id === "inventory_trace") {
+			this._render_inventory_trace(data, $kpis, $thead, $tbody, $empty);
+		} else if (report_id === "inventory_flow" || report_id === "inventory_new") {
+			this._render_inventory_flow(data, $kpis, $thead, $tbody, $empty, report_id);
 		}
 
 		$tbody.off("click", ".ef-inv-load-link").on("click", ".ef-inv-load-link", (e) => {
@@ -13264,6 +13465,711 @@ body.facex-fullscreen-mode .ef-main-layout {
 			this._switch_view("billing");
 			this._load_invoice_with_dirty_check(inv_name);
 		});
+	}
+
+	// ── Trazabilidad de Inventario (Reportes > Administración, Gerencia) ──
+	// Solo lectura. Backend: api/trazabilidad.py (permiso reporte_trazabilidad).
+
+	// Encabezado congelado con varias filas: cada fila se pega debajo de la anterior.
+	_trz_freeze_header() {
+		const $rows = this.$body.find("#ef-report-thead > tr");
+		let top = 0;
+		$rows.each((_, tr) => {
+			$(tr).children("th").css("top", `${top}px`);
+			top += tr.getBoundingClientRect().height || 0;
+		});
+	}
+
+	// Conteos físicos guardados en el sitio (provisional hasta el reajuste en FacEx).
+	_trz_load_conteos_guardados() {
+		const $sel = this.$body.find("#ef-rep-conteo-guardado");
+		const company = this.$body.find("#ef-rep-company").val() || this.doc.company || this.defaults.company || "";
+		frappe.call({
+			method: "facex_multi.api.trazabilidad.listar_conteos",
+			args: { company },
+			callback: (r) => {
+				const list = r.message || [];
+				this._trz_conteos = list;
+				const cur = $sel.val();
+				$sel.html('<option value="">— Ninguno —</option>' + list.map((c) =>
+					`<option value="${_esc(c.id)}">${_esc(c.nombre)} (${c.codigos} códigos)</option>`).join(""));
+				if (cur && list.some((c) => c.id === cur)) $sel.val(cur);
+				this.$body.find(".ef-filter-conteo-guardado").toggle(list.length > 0);
+			}
+		});
+		$sel.off("change").on("change", () => {
+			const c = (this._trz_conteos || []).find((x) => x.id === $sel.val());
+			if (!c) return;
+			if (c.fecha) this.$body.find("#ef-rep-end-date").val(c.fecha);
+			if (c.warehouse && this.rep_warehouse_ctrl && this._active_report === "inventory_trace") this.rep_warehouse_ctrl.set_value([c.warehouse]);
+			frappe.show_alert({ message: `Conteo seleccionado: bodega ${_esc(c.warehouse)}, fecha ${_esc(c.fecha)}. ${_esc(c.nota)}`, indicator: "blue" }, 7);
+		});
+	}
+
+	// Corte de operación (gerencia): lo anterior al inicio de operación se
+	// resume como saldo inicial; el servidor ya ajustó la Fecha Inicio.
+	_trz_corte_card(data) {
+		if (!data || !data.corte_inventario) return "";
+		const f = (d) => String(d || "").split("-").reverse().join("-");
+		return `<div class="ef-stat-card" style="border-left: 4px solid #8a8f98; cursor: default;">
+			<div class="ef-stat-label">Inicio de operación</div>
+			<div class="ef-stat-value" style="font-family:monospace;">${_esc(f(data.corte_inventario))}</div>
+			<div style="font-size:11px; color:var(--ef-text-muted); margin-top:4px; line-height:1.4;">Lo anterior se muestra como saldo inicial al ${_esc(f(data.saldo_inicial_al))}, sin documentos.</div>
+		</div>`;
+	}
+
+	_render_inventory_flow(data, $kpis, $thead, $tbody, $empty, report_id = "inventory_flow") {
+		const nuevo = report_id === "inventory_new";
+		const rows = data.rows || [];
+		const n = (v) => {
+			const x = Math.round((parseFloat(v) || 0) * 1000) / 1000;
+			if (Math.abs(x) < 1e-9) return '<span style="color:#c4cbd6;">·</span>';
+			return x.toLocaleString("es-GT", { maximumFractionDigits: 3 });
+		};
+		const card = (accent, label, value, sub = "") => `
+			<div class="ef-stat-card" style="border-left: 4px solid ${accent}; cursor: default;">
+				<div class="ef-stat-label">${label}</div>
+				<div class="ef-stat-value" style="font-family:monospace;">${value}</div>
+				${sub ? `<div style="font-size:11px; color:var(--ef-text-muted); margin-top:4px; line-height:1.4;">${sub}</div>` : ""}
+			</div>`;
+		const descuadres = rows.filter((r) => Math.abs(r.cuadre || 0) > 1e-6).length;
+		const codigos = new Set(rows.map((r) => r.item_code)).size;
+		$kpis.append(this._trz_corte_card(data));
+		if (nuevo) {
+			const meses = ["", "ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+			const pm = (data.por_mes || []).map(([m, k]) => `${meses[parseInt(m.slice(5), 10)]} ${m.slice(2, 4)}: <b>${k}</b>`).join(" · ");
+			$kpis.append(card("#1baf7a", "Códigos nuevos", `${data.codigos_nuevos || 0}`,
+				`de ${data.codigos_total || 0} códigos con movimiento · nacidos desde ${_esc(data.start_date)}<br>${pm}`));
+			const k = data.conteo;
+			if (k) {
+				const nn = (v) => (Math.round((parseFloat(v) || 0) * 1000) / 1000).toLocaleString("es-GT", { maximumFractionDigits: 3 });
+				$kpis.append(
+					card("#153375", "Conteo físico", `${k.contado || 0}`,
+						`códigos nuevos contados en ${_esc(String(k.warehouse).replace(/ - [A-Z0-9 .]+$/, ""))} al ${_esc(k.fecha)} (${k.en_conteo_nuevos} de los ${k.en_conteo_total} del conteo)${k.no_reportado ? ` · ${k.no_reportado} con existencia sin diferencia reportada` : ""}${k.sin_conteo ? ` · ${k.sin_conteo} sin conteo` : ""}`)
+					+ card("var(--ef-danger)", "Faltante (códigos nuevos)", nn(k.faltante), `${k.cod_faltante || 0} códigos · ${nn(Math.abs(k.faltante_piezas || 0))} piezas`)
+					+ card("var(--ef-success)", "Sobrante (códigos nuevos)", nn(k.sobrante), `${k.cod_sobrante || 0} códigos · ${nn(k.sobrante_piezas || 0)} piezas`)
+				);
+			}
+		}
+		$kpis.append(
+			card("var(--ef-primary)", nuevo ? "Códigos en el informe" : "Códigos", `${codigos}`, `${_esc(data.start_date)} al ${_esc(data.end_date)}`)
+			+ (data.vista === "bodega" ? card("var(--ef-info)", "Filas código × bodega", `${rows.length}`) : "")
+			+ card(descuadres ? "var(--ef-danger)" : "var(--ef-success)", "Cuadre del flujo",
+				descuadres ? `${descuadres}` : "OK",
+				descuadres ? "Filas donde entradas − salidas ≠ existencia." : "En todas las filas: saldo inicial + entradas − salidas = existencia.")
+		);
+		const owners = Object.entries(data.transit_owners || {});
+		this.$body.find("#ef-report-chart-container").hide().empty();
+
+		if (!rows.length) { $empty.show(); this._trz_flow_note(owners, data); return; }
+		const $table = this.$body.find("#ef-report-table").addClass("ef-trz-grid");
+		const code = (r) => r._tot ? `<td class="ef-td ef-trz-stick" style="white-space:nowrap;">Total</td>` : `<td class="ef-td ef-trz-stick" style="white-space:nowrap;"><button type="button" class="ef-trz-code" data-trz-item="${_esc(r.item_code)}" title="Ver ruta completa">${_esc(r.item_code)}</button></td>`;
+		const desc = (r) => r._tot ? `<td class="ef-td ef-trz-desc">${r._codigos} código${r._codigos === 1 ? "" : "s"}${r._filas !== r._codigos ? ` · ${r._filas} filas` : ""} <span style="color:var(--ef-text-muted);">(${_esc(r.stock_uom)})</span></td>${nuevo ? '<td class="ef-td"></td>' : ""}` : `<td class="ef-td ef-trz-desc" title="${_esc(r.item_name)}">${_esc(r.item_name)} <span style="color:var(--ef-text-muted);">(${_esc(r.stock_uom)})</span></td>`
+			+ (nuevo ? nacio(r) : "");
+		const nacio = (r) => `<td class="ef-td" style="font-size:10.5px; line-height:1.35; min-width:150px;">${r.nacio_fecha ? `<b>${_esc(r.nacio_fecha)}</b> · ${
+			r.nacio_doc ? _facex_doc_link(r.nacio_doctype, r.nacio_doc) : ""}<br><span style="color:var(--ef-text-muted);">${_esc(String(r.nacio_bodega || "").replace(/ - [A-Z0-9 .]+$/, ""))} · ${_esc(String(r.nacio_usuario || "").split("@")[0])}</span>` : "—"}</td>`;
+		const kc = nuevo && data.conteo;
+		const kLabel = kc ? `Conteo físico · ${_esc(String(kc.warehouse).replace(/ - [A-Z0-9 .]+$/, ""))} · ${_esc(kc.fecha)}` : "";
+		const kTds = (r) => {
+			if (!kc) return "";
+			if (!r.k_estado) return `<td class="ef-td ef-td-num ef-trz-sep"></td><td class="ef-td ef-td-num"></td><td class="ef-td ef-td-num"></td><td class="ef-td ef-td-num"></td>`;
+			const sg = (v) => {
+				if (v === null || v === undefined) return "—";
+				const x = parseFloat(v) || 0;
+				if (Math.abs(x) < 1e-9) return "0";
+				return `<span class="${x < 0 ? "ef-trz-neg" : "ef-trz-pos"}">${x > 0 ? "+" : ""}${n(x)}</span>`;
+			};
+			const cnt = r.k_estado === "contado" ? n(r.k_conteo)
+				: r.k_estado === "no_reportado" ? `<span style="color:var(--ef-text-muted);" title="El conteo solo trae los códigos con diferencia: este no aparece, se asume igual al sistema.">= ${n(r.k_conteo)}</span>`
+				: '<span style="color:var(--ef-text-muted);" title="No está en el conteo">—</span>';
+			return `<td class="ef-td ef-td-num ef-trz-sep">${n(r.k_sistema)}</td><td class="ef-td ef-td-num">${cnt}</td><td class="ef-td ef-td-num">${sg(r.k_diferencia)}</td><td class="ef-td ef-td-num">${sg(r.k_piezas)}</td>`;
+		};
+		const kThs = `<th class="ef-th ef-td-num ef-trz-sep">Sistema<br>(kardex)</th><th class="ef-th ef-td-num">Conteo<br>físico</th><th class="ef-th ef-td-num">Dife-<br>rencia</th><th class="ef-th ef-td-num">Dif.<br>piezas</th>`;
+		if (kc && data.vista !== "bodega") {
+			const orden = (r) => (r.k_estado === "contado" ? 0 : r.k_estado ? 1 : 2);
+			rows.sort((a, b) => orden(a) - orden(b) || (a.k_diferencia || 0) - (b.k_diferencia || 0) || String(a.item_code).localeCompare(b.item_code) || String(a.warehouse || "").localeCompare(b.warehouse || ""));
+		}
+		const nacioTh = (extra = "") => nuevo ? `<th class="ef-th${extra}"${extra.includes("group") ? ' rowspan="2" style="vertical-align:middle;"' : ""}>Nació<br><span style="font-weight:400; text-transform:none;">fecha · documento</span></th>` : "";
+		// data-c: columna con documentos (tooltip al pasar el cursor).
+		const num = (v, extra = "", campo = "") => `<td class="ef-td ef-td-num${extra}"${campo && Math.abs(parseFloat(v) || 0) > 1e-9 ? ` data-c="${campo}"` : ""}>${n(v)}</td>`;
+		const cuadre = (r) => `<td class="ef-td ef-td-num ef-trz-sep">${Math.abs(r.cuadre || 0) > 1e-6 ? `<span class="ef-trz-neg">${n(r.cuadre)}</span>` : '<span class="ef-trz-pos">✓</span>'}</td>`;
+
+		if (data.vista === "bodega") {
+			$table.css("min-width", "1500px");
+			$thead.append(`<tr>
+				<th class="ef-th ef-trz-stick">Código</th><th class="ef-th ef-trz-desc">Descripción</th>${nacioTh()}
+				<th class="ef-th">Etapa</th><th class="ef-th" style="min-width:150px;">Bodega</th>${kc ? kThs : ""}
+				<th class="ef-th ef-td-num ef-trz-sep">Saldo<br>inicial</th><th class="ef-th ef-td-num">Alta /<br>ingreso</th>
+				<th class="ef-th ef-td-num">Transf.<br>entrada</th><th class="ef-th ef-td-num">Transf.<br>salida</th>
+				<th class="ef-th ef-td-num">Recibido</th><th class="ef-th ef-td-num">Retornado<br>sin recibir</th>
+				<th class="ef-th ef-td-num">Enviado</th><th class="ef-th ef-td-num">Vendido</th>
+				<th class="ef-th ef-td-num">Devol.<br>clientes</th><th class="ef-th ef-td-num">Salidas</th>
+				<th class="ef-th ef-td-num">Reajustes<br>/ otros</th><th class="ef-th ef-td-num">Existencia</th>
+				<th class="ef-th ef-td-num ef-trz-sep" title="Lo que estaba en su tránsito al inicio del período (enviado antes, recibido después). Ya forma parte del saldo inicial total.">Tránsito<br>al inicio</th><th class="ef-th ef-td-num">En tránsito<br>hacia ella</th><th class="ef-th ef-td-num">Alta directa<br>a su tránsito</th>
+				<th class="ef-th ef-trz-sep" style="min-width:190px;">Recibido de</th><th class="ef-th" style="min-width:170px;">Enviado a</th>
+				<th class="ef-th ef-td-num ef-trz-sep">Cuadre</th>
+			</tr>`);
+			const short = (w) => _esc(String(w).replace(/ - [A-Z0-9 .]+$/, ""));
+			const list = (arr) => (arr || []).map(([w, q]) => `${short(w)}: <b>${n(q)}</b>`).join("<br>") || '<span style="color:#c4cbd6;">·</span>';
+			const fila = (r) => `<tr data-item="${_esc(r.item_code)}" data-node="${_esc(r.warehouse)}">${code(r)}${desc(r)}
+					<td class="ef-td"><span class="ef-trz-stage">${_esc(r.etapa)}</span></td>
+					<td class="ef-td" style="font-size:11px;">${short(r.warehouse)}</td>${kTds(r)}
+					${num(r.saldo_inicial, " ef-trz-sep")}${num(r.alta, "", "alta")}${num(r.transf_entrada, "", "transf_entrada")}${num(r.transf_salida, "", "transf_salida")}
+					${num(r.recibido, "", "recibido")}${num(r.retornado, "", "retornado")}${num(r.enviado, "", "enviado")}${num(r.vendido, "", "vendido")}${num(r.devol_clientes, "", "devol_clientes")}
+					${num(r.salidas, "", "salidas")}${num((r.reajustes || 0) + (r.otros || 0), "", "reajustes_otros")}
+					<td class="ef-td ef-td-num" style="font-weight:700;">${n(r.existencia)}</td>
+					${num(r.transito_ini, " ef-trz-sep")}${num(r.en_transito)}${num(r.alta_transito, "", "alta_transito")}
+					<td class="ef-td ef-trz-sep" style="font-size:10.5px; line-height:1.35;">${list(r.recibido_de)}</td>
+					<td class="ef-td" style="font-size:10.5px; line-height:1.35;">${list(r.enviado_a)}</td>
+					${cuadre(r)}</tr>`;
+			rows.forEach((r) => $tbody.append(fila(r)));
+			this._trz_totales(rows, fila, $tbody);
+		} else {
+			$table.css("min-width", "2300px");
+			const G = (label, span, sep = true) => `<th class="ef-th ef-trz-group${sep ? " ef-trz-sep" : ""}" colspan="${span}">${label}</th>`;
+			$thead.append(`<tr>
+				<th class="ef-th ef-trz-group ef-trz-stick" rowspan="2" style="vertical-align:middle;">Código</th>
+				<th class="ef-th ef-trz-group ef-trz-desc" rowspan="2" style="vertical-align:middle;">Descripción</th>${nacioTh(" ef-trz-group")}
+				${kc ? G(kLabel, 4) : ""}${G("Producción", 5)}${G("Bodega Central", 9)}${G("Tránsito", 3)}${G("Tiendas y rutas", 6)}${G("Segunda / otras", 2)}${G("Total del código", 9)}
+			</tr><tr>${kc ? kThs : ""}
+				<th class="ef-th ef-td-num ef-trz-sep">Alta</th><th class="ef-th ef-td-num">Transf.<br>entrada</th><th class="ef-th ef-td-num">Transf.<br>salida</th><th class="ef-th ef-td-num">Enviado<br>a BC</th><th class="ef-th ef-td-num">Exis-<br>tencia</th>
+				<th class="ef-th ef-td-num ef-trz-sep">Recibido de<br>producción</th><th class="ef-th ef-td-num">Devolución<br>recibida</th><th class="ef-th ef-td-num">Otros<br>recibidos</th><th class="ef-th ef-td-num">Enviado a<br>tiendas/rutas</th><th class="ef-th ef-td-num">Otros<br>envíos</th><th class="ef-th ef-td-num">Vendido</th><th class="ef-th ef-td-num">Transf.<br>neta</th><th class="ef-th ef-td-num">Salidas</th><th class="ef-th ef-td-num">Exis-<br>tencia</th>
+				<th class="ef-th ef-td-num ef-trz-sep">Alta<br>directa</th><th class="ef-th ef-td-num">Vendido<br>desde</th><th class="ef-th ef-td-num">Pendiente<br>de recibir</th>
+				<th class="ef-th ef-td-num ef-trz-sep">Recibido</th><th class="ef-th ef-td-num">Devuelto<br>a BC</th><th class="ef-th ef-td-num">Vendido</th><th class="ef-th ef-td-num">Salidas</th><th class="ef-th ef-td-num">Transf.<br>neta</th><th class="ef-th ef-td-num">Exis-<br>tencia</th>
+				<th class="ef-th ef-td-num ef-trz-sep">Segunda /<br>dañados</th><th class="ef-th ef-td-num">Otras<br>bodegas</th>
+				<th class="ef-th ef-td-num ef-trz-sep">Saldo<br>inicial</th><th class="ef-th ef-td-num">Alta<br>total</th><th class="ef-th ef-td-num">Transf.<br>neta</th><th class="ef-th ef-td-num" title="Lo que entró por traslado menos lo que salió, en las bodegas filtradas. Sin filtro de bodega siempre es 0.">Traslados<br>netos</th><th class="ef-th ef-td-num">Vendido<br>neto</th><th class="ef-th ef-td-num">Salidas</th><th class="ef-th ef-td-num">Reajustes<br>/ otros</th><th class="ef-th ef-td-num">Existencia<br>total</th><th class="ef-th ef-td-num">Cuadre</th>
+			</tr>`);
+			const S = " ef-trz-sep";
+			const fila = (r) => {
+				const c = (k, extra = "") => num(r[k], extra, k);
+				return `<tr data-item="${_esc(r.item_code)}">${code(r)}${desc(r)}${kTds(r)}
+					${c("p_alta", S)}${c("p_transf_entrada")}${c("p_transf_salida")}${c("p_enviado")}${num(r.p_existencia)}
+					${c("bc_recibido_produccion", S)}${c("bc_recibido_devolucion")}${c("bc_recibido_otro")}${c("bc_enviado_tiendas")}${c("bc_enviado_otro")}${c("bc_vendido")}${c("bc_transf")}${c("bc_salidas")}${num(r.bc_existencia)}
+					${c("alta_transito", S)}${c("vendido_transito")}${num(r.transito)}
+					${c("t_recibido", S)}${c("t_devuelto")}${c("t_vendido")}${c("t_salidas")}${c("t_transf")}${num(r.t_existencia)}
+					${num(r.s_existencia, S)}${num(r.o_existencia)}
+					${num(r.total_saldo_inicial, S)}${c("total_alta")}${c("total_transf")}${c("total_traslados")}${c("total_vendido")}${c("total_salidas")}${c("total_reajustes")}
+					<td class="ef-td ef-td-num" style="font-weight:700;">${n(r.total_existencia)}</td>
+					<td class="ef-td ef-td-num">${Math.abs(r.cuadre || 0) > 1e-6 ? `<span class="ef-trz-neg">${n(r.cuadre)}</span>` : '<span class="ef-trz-pos">✓</span>'}</td>
+				</tr>`;
+			};
+			rows.forEach((r) => $tbody.append(fila(r)));
+			this._trz_totales(rows, fila, $tbody);
+		}
+		this._trz_flow_note(owners, data);
+		this._trz_freeze_header();
+		this._trz_bind_cell_docs(report_id, data);
+		$tbody.off("click", ".ef-trz-code").on("click", ".ef-trz-code", (e) => {
+			e.preventDefault();
+			this._show_trz_ruta($(e.currentTarget).data("trz-item"), { company: data.company, end_date: data.end_date, warehouse: "" });
+		});
+	}
+
+	// Fila «Total» por unidad de inventario (no se suman docenas con unidades).
+	// Usa la misma plantilla de la fila; sin documentos por celda.
+	_trz_totales(rows, fila, $tbody) {
+		this._trz_sumas(rows).forEach((t) => {
+			const $tr = $(fila(t)).addClass("ef-trz-total").removeAttr("data-item").removeAttr("data-node");
+			$tr.find("[data-c]").removeAttr("data-c");
+			$tbody.append($tr);
+		});
+	}
+
+	// Sumas por unidad de inventario: un objeto por unidad, con las mismas
+	// claves numéricas de las filas (_tot, _codigos, _filas para la etiqueta).
+	_trz_sumas(rows) {
+		const grupos = new Map();
+		rows.forEach((r) => {
+			const u = r.stock_uom || "";
+			if (!grupos.has(u)) grupos.set(u, { _tot: true, item_code: "", warehouse: "", etapa: "", stock_uom: u, _codigos: new Set(), _filas: 0 });
+			const t = grupos.get(u);
+			t._codigos.add(r.item_code);
+			t._filas += 1;
+			Object.entries(r).forEach(([k, v]) => {
+				if (typeof v === "number" && !k.startsWith("_")) t[k] = (t[k] || 0) + v;
+			});
+			if (r.k_estado) t.k_estado = "contado";
+		});
+		return [...grupos.values()].map((t) => Object.assign(t, { _codigos: t._codigos.size }));
+	}
+
+	// Filas «Total» para los CSV: mismas columnas, etiqueta en Código/Descripción.
+	_trz_sumas_csv(rows) {
+		return this._trz_sumas(rows).map((t) => Object.assign({}, t, {
+			item_code: `TOTAL (${t.stock_uom})`, k_estado: "",
+			item_name: `${t._codigos} código${t._codigos === 1 ? "" : "s"}${t._filas !== t._codigos ? ` · ${t._filas} filas` : ""}`,
+		}));
+	}
+
+	_trz_flow_note(owners, data) {
+		const $chart = this.$body.find("#ef-report-chart-container");
+		const own = owners.map(([t, o]) => `${_esc(t.replace(/ - [A-Z0-9 .]+$/, ""))} → ${_esc(o.replace(/ - [A-Z0-9 .]+$/, ""))}`).join(" · ");
+		const kn = data.conteo ? `<b>Conteo físico</b> (${_esc(data.conteo.nombre)}): «Sistema (kardex)» es la existencia de ${_esc(data.conteo.warehouse)} al cierre del ${_esc(data.conteo.fecha)}, aunque la Fecha Fin del informe sea otra. ${data.conteo.solo_diferencias ? "Ese conteo solo trae los códigos con diferencia: los que no aparecen y tienen existencia se muestran «= sistema» (sin diferencia reportada). " : ""}` : "";
+		const nuevoNota = data.por_mes ? `<b>Código nuevo</b>: su primer movimiento de inventario en la compañía es desde ${_esc(data.start_date)}; antes no existía, por eso todo arranca en saldo cero y el recorrido es completo. ` : "";
+		$chart.html(`<details class="ef-trz-cuadres-wrap">
+			<summary><span class="ef-trz-cuadres-title">Cómo se lee este informe</span><span class="ef-trz-cuadres-hint">clic para desplegar</span></summary>
+			<div class="ef-trz-cuadre-sum" style="margin-top:8px; font-size:12px; line-height:1.6;">
+				${nuevoNota}${kn}Cada traslado se cuenta entre bodegas reales; los tránsitos se asignan a la bodega que los recibe (${own || "sin tránsitos"}).
+				<b>Enviado</b> se cuenta al despachar; <b>Recibido</b> cuando el destino confirma la recepción; lo que queda entre ambos es <b>Pendiente de recibir</b>. En la vista por bodega, el cuadre de cada fila es solo la bodega real; lo que estaba en su tránsito al inicio va en <b>Tránsito al inicio</b> (saldo inicial total = saldo inicial + tránsito al inicio) y lo que queda al final en <b>En tránsito hacia ella</b>.
+				<b>Retornado sin recibir</b> es lo que el destino devolvió desde el tránsito sin aceptarlo.
+				Las transformaciones son los documentos de Transformación y las salidas/ingresos cuyo comentario dice convertir, transformar o sueltas.
+				<b>Cuadre ✓</b>: saldo inicial + alta + transformación + traslados netos − vendido − salidas ± reajustes = existencia. Con filtro de bodegas, <b>Traslados netos</b> es lo que entró a esas bodegas por traslado menos lo que salió; sin filtro siempre es 0. Las cantidades están en la unidad de inventario de cada código (docenas o unidades); no sume códigos de unidades distintas.
+				Las ventas son cantidades, sin número de factura, así que el corte de operación no las recorta.
+			</div></details>`).show();
+	}
+
+	_trz_flow_csv(data) {
+		const q = (v) => `"${String(v === null || v === undefined ? "" : v).replace(/"/g, '""')}"`;
+		const num = (v) => (v === null || v === undefined) ? "" : String(Math.round(v * 1000) / 1000);
+		const L = [[`${data.por_mes ? "Códigos Nuevos" : "Trazabilidad General"} (${data.vista === "bodega" ? "por código y bodega" : "por código"})`, `${data.start_date} al ${data.end_date}`].map(q).join(";"),
+			...(data.corte_inventario ? [q(`Inicio de operación ${data.corte_inventario}: lo anterior se resume como saldo inicial al ${data.saldo_inicial_al}.`)] : []), ""];
+		let cols;
+		if (data.vista === "bodega") {
+			cols = [["item_code", "Código"], ["item_name", "Descripción"], ["stock_uom", "Unidad"], ["etapa", "Etapa"], ["warehouse", "Bodega"],
+				["saldo_inicial", "Saldo inicial"], ["alta", "Alta / ingreso"], ["transf_entrada", "Transf. entrada"], ["transf_salida", "Transf. salida"],
+				["recibido", "Recibido"], ["retornado", "Retornado sin recibir"], ["enviado", "Enviado"], ["vendido", "Vendido"],
+				["devol_clientes", "Devol. clientes"], ["salidas", "Salidas"], ["reajustes", "Reajustes"], ["otros", "Otros"], ["existencia", "Existencia"],
+				["transito_ini", "Tránsito al inicio"], ["en_transito", "En tránsito hacia ella"], ["alta_transito", "Alta directa a su tránsito"], ["recibido_de", "Recibido de"], ["enviado_a", "Enviado a"], ["cuadre", "Cuadre"]];
+		} else {
+			cols = [["item_code", "Código"], ["item_name", "Descripción"], ["stock_uom", "Unidad"],
+				["p_alta", "Producción: alta"], ["p_transf_entrada", "Producción: transf. entrada"], ["p_transf_salida", "Producción: transf. salida"], ["p_enviado", "Producción: enviado a BC"], ["p_existencia", "Producción: existencia"],
+				["bc_recibido_produccion", "BC: recibido de producción"], ["bc_recibido_devolucion", "BC: devolución recibida"], ["bc_recibido_otro", "BC: otros recibidos"], ["bc_enviado_tiendas", "BC: enviado a tiendas/rutas"], ["bc_enviado_otro", "BC: otros envíos"], ["bc_vendido", "BC: vendido"], ["bc_transf", "BC: transf. neta"], ["bc_salidas", "BC: salidas"], ["bc_existencia", "BC: existencia"],
+				["alta_transito", "Tránsito: alta directa"], ["vendido_transito", "Tránsito: vendido desde"], ["transito", "Tránsito: pendiente de recibir"],
+				["t_recibido", "Tiendas: recibido"], ["t_devuelto", "Tiendas: devuelto a BC"], ["t_vendido", "Tiendas: vendido"], ["t_salidas", "Tiendas: salidas"], ["t_transf", "Tiendas: transf. neta"], ["t_existencia", "Tiendas: existencia"],
+				["s_existencia", "Segunda/dañados: existencia"], ["o_existencia", "Otras bodegas: existencia"],
+				["total_saldo_inicial", "Total: saldo inicial"], ["total_alta", "Total: alta"], ["total_transf", "Total: transf. neta"], ["total_traslados", "Total: traslados netos"], ["total_vendido", "Total: vendido neto"], ["total_salidas", "Total: salidas"], ["total_reajustes", "Total: reajustes/otros"], ["total_existencia", "Total: existencia"], ["cuadre", "Cuadre"]];
+		}
+		if (data.por_mes) {
+			const extra = [["nacio_fecha", "Nació (fecha)"], ["nacio_doc", "Documento de nacimiento"], ["nacio_bodega", "Bodega de nacimiento"],
+				["nacio_usuario", "Usuario"], ["item_creado", "Código creado el"]];
+			if (data.conteo) {
+				const w = data.conteo.warehouse, f = data.conteo.fecha;
+				extra.push(["k_sistema", `Sistema kardex ${w} ${f}`], ["k_conteo", "Conteo físico"], ["k_diferencia", "Diferencia"],
+					["k_piezas", "Diferencia piezas"], ["k_estado", "Estado del conteo"]);
+			}
+			cols.splice(3, 0, ...extra);
+		}
+		L.push(cols.map((c) => q(c[1])).join(";"));
+		(data.rows || []).forEach((r) => {
+			L.push(cols.map(([k]) => {
+				const v = r[k];
+				if (Array.isArray(v)) return q(v.map(([w, x]) => `${w}: ${num(x)}`).join(" | "));
+				return typeof v === "number" ? num(v) : q(v);
+			}).join(";"));
+		});
+		this._trz_sumas_csv(data.rows || []).forEach((t) => {
+			L.push(cols.map(([k]) => (typeof t[k] === "number" ? num(t[k]) : q(t[k]))).join(";"));
+		});
+		L.push("", q("Recomendaciones de control de inventario"));
+		this._trz_recomendaciones().forEach((t, i) => L.push(q(`${i + 1}. ${t}`)));
+		return "﻿" + L.join("\n");
+	}
+
+	// Documentos detrás de cada cantidad: al dejar el cursor ~0.4 s sobre una
+	// celda marcada (data-c) se piden al servidor (api.trazabilidad.
+	// get_documentos_celda, mismo cálculo que el informe) y se muestran en un
+	// recuadro; clic lo deja fijo para poder abrir los documentos.
+	_trz_cell_labels() {
+		return {
+			p_alta: "Producción · Alta", p_transf_entrada: "Producción · Transf. entrada", p_transf_salida: "Producción · Transf. salida",
+			p_enviado: "Producción · Enviado a BC", bc_recibido_produccion: "Bodega Central · Recibido de producción",
+			bc_recibido_devolucion: "Bodega Central · Devolución recibida", bc_recibido_otro: "Bodega Central · Otros recibidos",
+			bc_enviado_tiendas: "Bodega Central · Enviado a tiendas/rutas", bc_enviado_otro: "Bodega Central · Otros envíos",
+			bc_vendido: "Bodega Central · Vendido", bc_transf: "Bodega Central · Transf. neta", bc_salidas: "Bodega Central · Salidas",
+			alta_transito: "Tránsito · Alta directa", vendido_transito: "Tránsito · Vendido desde tránsito",
+			t_recibido: "Tiendas y rutas · Recibido", t_devuelto: "Tiendas y rutas · Devuelto a BC", t_vendido: "Tiendas y rutas · Vendido",
+			t_salidas: "Tiendas y rutas · Salidas", t_transf: "Tiendas y rutas · Transf. neta",
+			total_alta: "Total · Alta", total_transf: "Total · Transf. neta", total_traslados: "Total · Traslados netos",
+			total_vendido: "Total · Vendido neto", total_salidas: "Total · Salidas", total_reajustes: "Total · Reajustes / otros",
+			alta: "Alta / ingreso", transf_entrada: "Transf. entrada", transf_salida: "Transf. salida", recibido: "Recibido",
+			retornado: "Retornado sin recibir", enviado: "Enviado", vendido: "Vendido", devol_clientes: "Devol. clientes",
+			salidas: "Salidas", reajustes_otros: "Reajustes / otros", ingreso_directo: "Ingreso directo",
+			ventas_entera: "Vendido entera", ventas_fraccion: "Vendido fracción", devoluciones: "Devoluciones",
+		};
+	}
+
+	_trz_bind_cell_docs(report, data) {
+		const $tbody = this.$body.find("#ef-report-tbody");
+		const labels = this._trz_cell_labels();
+		const cache = {};
+		let timer = null, hideTimer = null, pinned = false, $cur = null;
+		$("#ef-trz-pop").remove();
+		const $pop = $('<div class="ef-trz-pop" id="ef-trz-pop" style="display:none;"></div>').appendTo(document.body);
+		const short = (w) => _esc(String(w || "").replace(/ - [A-Z0-9 .]+(?= →|$)/g, ""));
+		const qn = (v) => (Math.round((parseFloat(v) || 0) * 1000) / 1000).toLocaleString("es-GT", { maximumFractionDigits: 3 });
+
+		const place = ($td) => {
+			const r = $td[0].getBoundingClientRect();
+			const w = $pop.outerWidth(), h = $pop.outerHeight();
+			let left = Math.min(r.left, window.innerWidth - w - 12);
+			let top = r.bottom + 6;
+			if (top + h > window.innerHeight - 8) top = Math.max(8, r.top - h - 6);
+			$pop.css({ left: Math.max(8, left), top });
+		};
+		const hide = () => {
+			pinned = false;
+			$pop.hide();
+			if ($cur) $cur.removeClass("ef-trz-cell-on");
+			$cur = null;
+		};
+		const render = ($td, item, campo, res) => {
+			const docs = res.docs || [];
+			const rows = docs.map((d) => {
+				const link = d.doc
+					? _facex_doc_link(d.doctype, d.doc)
+					: `<span style="color:var(--ef-text-muted);">${_esc(d.tipo)}</span>`;
+				return `<tr>
+					<td style="white-space:nowrap;">${_esc(d.fecha)}</td>
+					<td>${link}<br><span style="color:var(--ef-text-muted);">${_esc(d.detalle || d.tipo)}${d.usuario ? ` · ${_esc(d.usuario.split("@")[0])}` : ""}</span></td>
+					<td style="font-size:10.5px;">${short(d.warehouse)}</td>
+					<td class="q">${qn(d.qty)}</td></tr>`;
+			}).join("");
+			$pop.html(`
+				<div class="ef-trz-pop-head"><b>${_esc(item)}</b><span>${_esc(labels[campo] || campo)}</span>
+					<button type="button" class="ef-trz-pop-x" title="Cerrar">✕</button></div>
+				<div class="ef-trz-pop-body">${rows ? `<table>${rows}</table>` : '<div style="padding:10px;">Sin documentos.</div>'}</div>
+				<div class="ef-trz-pop-foot">${res.count} documento(s) · total <b>${qn(res.total)}</b>${res.count > docs.length ? ` · se muestran ${docs.length}` : ""}
+					${pinned ? "" : " · clic en la celda para fijar"}</div>`);
+			$pop.show();
+			place($td);
+		};
+		const load = ($td, pin) => {
+			const $tr = $td.closest("tr");
+			const item = $tr.data("item"), campo = $td.data("c"), node = $tr.data("node") || "";
+			if (!item || !campo) return;
+			if ($cur) $cur.removeClass("ef-trz-cell-on");
+			$cur = $td.addClass("ef-trz-cell-on");
+			pinned = !!pin;
+			const key = `${item}|${campo}|${node}`;
+			if (cache[key]) { render($td, item, campo, cache[key]); return; }
+			$pop.html(`<div class="ef-trz-pop-head"><b>${_esc(item)}</b><span>${_esc(labels[campo] || campo)}</span></div><div style="padding:10px;">Buscando documentos…</div>`).show();
+			place($td);
+			frappe.call({
+				method: "facex_multi.api.trazabilidad.get_documentos_celda",
+				args: {
+					report, item_code: item, campo, company: data.company, start_date: data.start_date, end_date: data.end_date,
+					warehouse: report === "inventory_trace" ? [data.warehouse] : (this.rep_warehouse_ctrl ? this.rep_warehouse_ctrl.get_value() : []),
+					vista: data.vista || "codigo", node,
+				},
+				callback: (r) => {
+					if (!r.message) return;
+					cache[key] = r.message;
+					if ($cur && $cur[0] === $td[0]) render($td, item, campo, r.message);
+				},
+			});
+		};
+
+		$tbody.off(".trzdocs")
+			.on("mouseenter.trzdocs", "td[data-c]", (e) => {
+				if (pinned) return;
+				clearTimeout(hideTimer); clearTimeout(timer);
+				const $td = $(e.currentTarget);
+				timer = setTimeout(() => load($td, false), 400);
+			})
+			.on("mouseleave.trzdocs", "td[data-c]", () => {
+				clearTimeout(timer);
+				if (!pinned) hideTimer = setTimeout(hide, 300);
+			})
+			.on("click.trzdocs", "td[data-c]", (e) => {
+				clearTimeout(timer); clearTimeout(hideTimer);
+				load($(e.currentTarget), true);
+			});
+		$pop.on("mouseenter", () => clearTimeout(hideTimer))
+			.on("mouseleave", () => { if (!pinned) hideTimer = setTimeout(hide, 300); })
+			.on("click", ".ef-trz-pop-x", hide);
+		$(document).off("keydown.trzdocs").on("keydown.trzdocs", (e) => { if (e.key === "Escape") hide(); });
+		this.$body.find("#ef-report-table-wrapper").off("scroll.trzdocs").on("scroll.trzdocs", () => { if (!pinned) hide(); else if ($cur) place($cur); });
+	}
+
+	_trz_recomendaciones() {
+		return this.$body.find("#ef-report-trz-footer li").map((_, li) => li.textContent.replace(/\s+/g, " ").trim()).get();
+	}
+
+	_trz_bind_conteo() {
+		const $file = this.$body.find("#ef-rep-conteo-file");
+		const $label = this.$body.find("#ef-rep-conteo-label");
+		const $clear = this.$body.find("#ef-rep-conteo-clear");
+		const refresh = () => {
+			const c = this._trz_conteo;
+			$label.text(c ? `${c.name} · ${Object.keys(c.map).length} códigos` : "Sin conteo").attr("title", c ? c.name : "");
+			$clear.toggle(!!c);
+		};
+		refresh();
+		$file.off("change").on("change", (e) => {
+			const f = e.target.files && e.target.files[0];
+			e.target.value = "";
+			if (!f) return;
+			const reader = new FileReader();
+			reader.onload = () => {
+				const res = this._trz_parse_conteo(String(reader.result || ""));
+				if (!res.ok) {
+					frappe.msgprint({ title: __("Conteo físico"), message: res.error, indicator: "orange" });
+					return;
+				}
+				this._trz_conteo = { name: f.name, map: res.map };
+				refresh();
+				frappe.show_alert({ message: `Conteo cargado: ${Object.keys(res.map).length} códigos (columna «${_esc(res.columna)}»)`, indicator: "green" }, 5);
+			};
+			reader.readAsText(f, "utf-8");
+		});
+		$clear.off("click").on("click", () => { this._trz_conteo = null; refresh(); });
+	}
+
+	// CSV con encabezado: una columna «Código» y otra con «conteo» en el nombre
+	// (si no hay, la tercera columna numérica). Separador ; o , — celdas vacías = 0.
+	_trz_parse_conteo(text) {
+		text = text.replace(/^﻿/, "");
+		const lines = text.split(/\r?\n/).filter((l) => l.trim());
+		if (lines.length < 2) return { ok: false, error: "El archivo no tiene filas." };
+		const sep = (lines[0].split(";").length >= lines[0].split(",").length) ? ";" : ",";
+		const split = (l) => l.split(sep).map((x) => x.replace(/^"|"$/g, "").trim());
+		const head = split(lines[0]).map((h) => h.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, ""));
+		const iCode = head.findIndex((h) => h === "codigo" || h === "item_code" || h.startsWith("codigo"));
+		let iQty = head.findIndex((h) => h.includes("conteo"));
+		if (iCode < 0) return { ok: false, error: "No encontré la columna «Código» en el encabezado." };
+		if (iQty < 0) iQty = head.findIndex((h) => h === "fisico" || h === "cantidad fisica");
+		if (iQty < 0) return { ok: false, error: "No encontré una columna de conteo (su encabezado debe decir «conteo»)." };
+		const map = {};
+		for (let i = 1; i < lines.length; i++) {
+			const c = split(lines[i]);
+			const code = c[iCode];
+			if (!code) continue;
+			let v = (c[iQty] || "").replace(/\s/g, "");
+			if (sep === ";") v = v.replace(",", ".");
+			const n = v === "" ? 0 : parseFloat(v);
+			if (isNaN(n)) return { ok: false, error: `Conteo no numérico en la fila ${i + 1} (${_esc(code)}).` };
+			map[code] = (map[code] || 0) + n;
+		}
+		return { ok: true, map, columna: split(lines[0])[iQty] };
+	}
+
+	_render_inventory_trace(data, $kpis, $thead, $tbody, $empty) {
+		const sum = data.summary || {};
+		const rows = data.rows || [];
+		const cuadres = data.cuadres || [];
+		const n = (v) => {
+			const x = Math.round((parseFloat(v) || 0) * 1000) / 1000;
+			return x.toLocaleString("es-GT", { maximumFractionDigits: 3 });
+		};
+		const signed = (v) => {
+			if (v === null || v === undefined) return "—";
+			const x = parseFloat(v) || 0;
+			if (Math.abs(x) < 1e-9) return "0";
+			return `<span class="${x < 0 ? "ef-trz-neg" : "ef-trz-pos"}">${x > 0 ? "+" : ""}${n(x)}</span>`;
+		};
+		const card = (accent, label, value, sub = "") => `
+			<div class="ef-stat-card" style="border-left: 4px solid ${accent}; cursor: default;">
+				<div class="ef-stat-label">${label}</div>
+				<div class="ef-stat-value" style="font-family:monospace;">${value}</div>
+				${sub ? `<div style="font-size:11px; color:var(--ef-text-muted); margin-top:4px; line-height:1.4;">${sub}</div>` : ""}
+			</div>`;
+
+		const okAll = sum.cuadres_ok === sum.cuadres_total;
+		$kpis.append(
+			card(okAll ? "var(--ef-success)" : "var(--ef-warning)", "Cuadres del sistema",
+				`${sum.cuadres_ok || 0} / ${sum.cuadres_total || 0}`,
+				okAll ? "Todos los cuadres pasan." : "Revise los cuadres marcados abajo.")
+			+ card("var(--ef-primary)", "Códigos analizados", `${sum.codigos || 0}`,
+				`${_esc(data.warehouse)} · ${_esc(data.start_date)} al ${_esc(data.end_date)}`)
+			+ card("var(--ef-info)", "Existencia según sistema", n(sum.saldo_sistema),
+				`Recibido ${n(sum.recibido)} · vendido ${n((sum.ventas_entera || 0) + (sum.ventas_fraccion || 0))}`)
+			+ this._trz_corte_card(data)
+		);
+		if (data.con_conteo) {
+			$kpis.append(
+				card("#153375", "Conteo físico", n(sum.conteo), `Diferencia neta ${signed(sum.diferencia)}`)
+				+ card("var(--ef-danger)", "Faltante", n(sum.faltante),
+					`${sum.codigos_faltante || 0} códigos · ${n(Math.abs(sum.faltante_piezas || 0))} piezas`)
+				+ card("var(--ef-success)", "Sobrante", n(sum.sobrante),
+					`${sum.codigos_sobrante || 0} códigos · ${n(sum.sobrante_piezas || 0)} piezas`)
+			);
+		}
+
+		// --- Cuadres (contenedor de gráficas) ------------------------------
+		const docLink = (d) => {
+			const name = d.doctype === "Item"
+				? `<button type="button" class="ef-trz-code" data-trz-item="${_esc(d.name)}">${_esc(d.name)}</button>`
+				: d.stock_entry
+					? _facex_doc_link("Stock Entry", d.stock_entry, d.name)
+					: _facex_doc_link(d.doctype, d.name);
+			const meta = [d.fecha, d.usuario].filter(Boolean).map(_esc).join(" · ");
+			return `<li>${name}${meta ? ` <span style="color:var(--ef-text-muted);">(${meta})</span>` : ""}${d.detalle ? ` — ${_esc(d.detalle)}` : ""}</li>`;
+		};
+		const $chart = this.$body.find("#ef-report-chart-container");
+		const notes = [];
+		if (data.transits && data.transits.length) notes.push(`Tránsito asociado: ${data.transits.map(_esc).join(", ")}.`);
+		if ((data.unknown_codes || []).length) notes.push(`<span class="ef-trz-neg">${data.unknown_codes.length} código(s) del conteo no existen:</span> ${data.unknown_codes.slice(0, 20).map(_esc).join(", ")}${data.unknown_codes.length > 20 ? "…" : ""}`);
+		if (data.truncated) notes.push(`<span class="ef-trz-neg">Se muestran los primeros ${rows.length} códigos; filtre por grupo o código.</span>`);
+		const nRev = cuadres.filter((c) => !c.ok).length;
+		if (data.conteo_nombre) notes.unshift(`Conteo: <b>${_esc(data.conteo_nombre)}</b>${data.conteo_nota ? ` — ${_esc(data.conteo_nota)}` : ""}`);
+		$chart.html(`
+			<details class="ef-trz-cuadres-wrap">
+			<summary>
+				<span class="ef-trz-cuadres-title">¿El sistema es consistente? — Cuadres</span>
+				<span class="ef-trz-badge" style="background:var(--ef-success);">${sum.cuadres_ok || 0} OK</span>
+				${nRev ? `<span class="ef-trz-badge" style="background:var(--ef-warning);">${nRev} por revisar</span>` : ""}
+				<span class="ef-trz-cuadres-hint">clic para desplegar</span>
+			</summary>
+			<div style="font-size:11px; color:var(--ef-text-muted); margin:8px 0 10px;">${notes.join(" ")}</div>
+			<div class="ef-trz-cuadres">
+				${cuadres.map((c) => `
+					<div class="ef-trz-cuadre ${c.ok ? "" : "ef-trz-alert"}">
+						<div class="ef-trz-cuadre-head"><span class="ef-trz-badge">${c.ok ? "OK" : "REVISAR"}</span><span>${_esc(c.titulo)}</span></div>
+						<div class="ef-trz-cuadre-sum">${_esc(c.resumen)}${c.explicacion ? `<br><span style="font-style:italic;">${_esc(c.explicacion)}</span>` : ""}</div>
+						${c.docs && c.docs.length ? `<details><summary>Ver ${c.total_docs > c.docs.length ? `${c.docs.length} de ${c.total_docs}` : c.docs.length}</summary><ul>${c.docs.map(docLink).join("")}</ul></details>` : ""}
+					</div>`).join("")}
+			</div>
+			</details>`);
+
+		if (!rows.length) {
+			$empty.show();
+		} else {
+			this.$body.find("#ef-report-table").addClass("ef-trz-grid").css("min-width", data.con_conteo ? "1320px" : "1120px");
+			$thead.append(`
+				<tr>
+					<th class="ef-th ef-trz-stick">Código</th>
+					<th class="ef-th ef-trz-desc">Descripción</th>
+					<th class="ef-th">Primer<br>ingreso</th>
+					<th class="ef-th ef-td-num">Saldo<br>inicial</th>
+					<th class="ef-th ef-td-num">Recibido</th>
+					<th class="ef-th ef-td-num">Enviado</th>
+					<th class="ef-th ef-td-num">Ingreso<br>directo</th>
+					<th class="ef-th ef-td-num">Vendido<br>entera</th>
+					<th class="ef-th ef-td-num">Vendido<br>fracción</th>
+					<th class="ef-th ef-td-num">Devo-<br>luciones</th>
+					<th class="ef-th ef-td-num">Salidas</th>
+					<th class="ef-th ef-td-num">Reajustes<br>/ otros</th>
+					<th class="ef-th ef-td-num">Sistema<br>al corte</th>
+					${data.con_conteo ? `<th class="ef-th ef-td-num">Conteo<br>físico</th><th class="ef-th ef-td-num">Dife-<br>rencia</th><th class="ef-th ef-td-num">Dif.<br>piezas</th>` : ""}
+				</tr>`);
+			const sorted = data.con_conteo
+				? rows.slice().sort((a, b) => (a.diferencia || 0) - (b.diferencia || 0) || a.item_code.localeCompare(b.item_code))
+				: rows;
+			const dc = (k, v) => `<td class="ef-td ef-td-num"${Math.abs(parseFloat(v) || 0) > 1e-9 ? ` data-c="${k}"` : ""}>${n(v)}</td>`;
+			const body = (r) => `
+					<td class="ef-td ef-td-num">${n(r.saldo_inicial)}</td>
+					${dc("recibido", r.recibido)}
+					${dc("enviado", r.enviado)}
+					${dc("ingreso_directo", r.ingreso_directo)}
+					${dc("ventas_entera", r.ventas_entera)}
+					${dc("ventas_fraccion", r.ventas_fraccion)}
+					${dc("devoluciones", r.devoluciones)}
+					${dc("salidas", r.salidas)}
+					${dc("reajustes_otros", (r.reajustes || 0) + (r.otros || 0))}
+					<td class="ef-td ef-td-num" style="font-weight:700;">${n(r.saldo_sistema)}</td>
+					${data.con_conteo ? `<td class="ef-td ef-td-num">${n(r.conteo)}</td><td class="ef-td ef-td-num">${signed(r.diferencia)}</td><td class="ef-td ef-td-num">${signed(r.diferencia_piezas)}</td>` : ""}
+				`;
+			const fila = (r) => {
+				const flags = (r.alertas || []).length
+					? `<span class="ef-trz-flag" title="${_esc(r.alertas.join("\n"))}">!</span>` : "";
+				if (r._tot) {
+					return `<tr><td class="ef-td ef-trz-stick" style="white-space:nowrap;">Total</td>
+						<td class="ef-td ef-trz-desc">${r._codigos} código${r._codigos === 1 ? "" : "s"} <span style="color:var(--ef-text-muted);">(${_esc(r.stock_uom)})</span></td><td class="ef-td"></td>
+						${body(r)}</tr>`;
+				}
+				return `
+					<tr data-item="${_esc(r.item_code)}">
+						<td class="ef-td ef-trz-stick" style="white-space:nowrap;"><button type="button" class="ef-trz-code" data-trz-item="${_esc(r.item_code)}" title="Ver ruta completa">${_esc(r.item_code)}</button>${flags}</td>
+						<td class="ef-td ef-trz-desc" title="${_esc(r.item_name)}">${_esc(r.item_name)} <span style="color:var(--ef-text-muted);">(${_esc(r.stock_uom)})</span></td>
+						<td class="ef-td" style="font-size:11px; white-space:nowrap;">${r.primer_ingreso_fecha ? `${_esc(r.primer_ingreso_fecha)}<br><span style="color:var(--ef-text-muted);">${_esc(r.primer_ingreso_doc)} · ${_esc((r.primer_ingreso_usuario || "").split("@")[0])}</span>` : "—"}</td>
+						${body(r)}
+					</tr>`;
+			};
+			sorted.forEach((r) => $tbody.append(fila(r)));
+			this._trz_totales(rows, fila, $tbody);
+		}
+
+		this.$body.find("#ef-report-trz-footer").show();
+		this._trz_freeze_header();
+		this._trz_bind_cell_docs("inventory_trace", data);
+		const open = (e) => { e.preventDefault(); this._show_trz_ruta($(e.currentTarget).data("trz-item"), data); };
+		$tbody.off("click", ".ef-trz-code").on("click", ".ef-trz-code", open);
+		$chart.off("click", ".ef-trz-code").on("click", ".ef-trz-code", open);
+	}
+
+	_show_trz_ruta(item_code, data) {
+		if (!item_code) return;
+		frappe.call({
+			method: "facex_multi.api.trazabilidad.get_ruta_producto",
+			args: { item_code, company: data.company, end_date: data.end_date },
+			freeze: true,
+			freeze_message: "Armando la ruta del código...",
+			callback: (r) => {
+				if (r.exc || !r.message) return;
+				const m = r.message;
+				const n = (v) => (v === null || v === undefined) ? "" : (Math.round(v * 1000) / 1000).toLocaleString("es-GT", { maximumFractionDigits: 3 });
+				const user = (u) => _esc((u || "").split("@")[0]);
+				const link = (dt, name) => _facex_doc_link(dt, name);
+				const row = (p) => {
+					const wh = p.desde && p.hacia ? `${_esc(p.desde)} → <b>${_esc(p.hacia)}</b>` : _esc(p.hacia || p.desde);
+					const saldos = [p.saldo_origen !== null ? `origen ${n(p.saldo_origen)}` : "", p.saldo_destino !== null ? `destino ${n(p.saldo_destino)}` : ""].filter(Boolean).join(" · ");
+					const who = p.recibe ? `envía ${user(p.usuario)}<br>recibe ${user(p.recibe)} (${p.doctype === "Stock Entry" && p.doc ? _facex_doc_link("Stock Entry", p.doc, p.recepcion) : _esc(p.recepcion)})` : user(p.usuario);
+					const mark = p.hacia === data.warehouse || p.desde === data.warehouse ? ' style="background:rgba(42,120,214,.06);"' : "";
+					return `<tr${mark}>
+						<td style="white-space:nowrap;">${_esc(p.fecha)}<br><span style="color:var(--ef-text-muted);">${_esc(p.hora)}</span></td>
+						<td><span class="ef-trz-stage">${_esc(p.etapa || "—")}</span><br>${_esc(p.tipo)}</td>
+						<td>${p.doc ? link(p.doctype, p.doc) : `<span style="color:var(--ef-text-muted);">${_esc(p.doctype === "Sales Invoice" ? "Factura" : p.doctype)}</span>`}${p.detalle ? `<br><span style="color:var(--ef-text-muted);">${_esc(p.detalle)}</span>` : ""}</td>
+						<td>${wh}</td>
+						<td class="num">${p.desde && !p.hacia ? "−" : ""}${n(p.cantidad)}</td>
+						<td style="font-size:10.5px; color:var(--ef-text-muted);">${saldos}</td>
+						<td style="font-size:11px;">${who}</td>
+					</tr>`;
+				};
+				const saldos = (m.saldos || []).map((s) => `<span class="ef-trz-stage" style="margin:0 6px 4px 0;">${_esc(s.etapa)}: ${_esc(s.warehouse)} = <b>${n(s.qty)}</b></span>`).join("") || "Sin existencia";
+				const sinMov = (m.sin_movimiento || []).length ? `
+					<div style="margin-top:14px; font-size:12px; font-weight:800; color:var(--ef-warning);">Documentos de este código que NO movieron inventario</div>
+					<table class="ef-trz-ruta"><thead><tr><th>Fecha</th><th>Estado</th><th>Documento</th><th>Bodegas</th><th style="text-align:right;">Cant.</th><th>Usuario</th></tr></thead><tbody>
+					${m.sin_movimiento.map((d) => `<tr><td>${_esc(d.fecha)}</td><td>${_esc(d.estado)}</td><td>${link(d.doctype, d.name)}<br><span style="color:var(--ef-text-muted);">${_esc(d.tipo)}</span></td><td>${_esc(d.desde)}${d.hacia ? ` → ${_esc(d.hacia)}` : ""}</td><td class="num">${n(d.qty)}</td><td>${user(d.usuario)}</td></tr>`).join("")}
+					</tbody></table>` : "";
+				const dlg = new frappe.ui.Dialog({
+					title: `Ruta de ${m.item_code}`,
+					size: "extra-large",
+					fields: [{ fieldtype: "HTML", fieldname: "body" }],
+				});
+				dlg.fields_dict.body.$wrapper.html(`
+					<div style="font-size:12px; margin-bottom:8px;"><b>${_esc(m.item_name)}</b> (${_esc(m.stock_uom)}) · movimientos hasta el ${_esc(m.end_date)}${data.warehouse ? ` · resaltado: ${_esc(data.warehouse)}` : ""}</div>
+					<div style="margin-bottom:10px; font-size:11px;">Existencia al corte: ${saldos}</div>
+					<div style="max-height:60vh; overflow:auto;">
+						<table class="ef-trz-ruta"><thead><tr><th>Fecha</th><th>Etapa / paso</th><th>Documento</th><th>Bodega(s)</th><th style="text-align:right;">Cant.</th><th>Saldo después</th><th>Usuario</th></tr></thead>
+						<tbody>${(m.pasos || []).map(row).join("") || '<tr><td colspan="7">Sin movimientos.</td></tr>'}</tbody></table>
+						${sinMov}
+					</div>`);
+				dlg.show();
+			}
+		});
+	}
+
+	_trz_csv(data) {
+		const q = (v) => `"${String(v === null || v === undefined ? "" : v).replace(/"/g, '""')}"`;
+		const L = [];
+		L.push(["Trazabilidad de Inventario", data.warehouse, `${data.start_date} al ${data.end_date}`].map(q).join(";"));
+		if (data.corte_inventario) L.push(q(`Inicio de operación ${data.corte_inventario}: lo anterior se resume como saldo inicial al ${data.saldo_inicial_al}.`));
+		L.push("");
+		L.push(["Cuadre", "Estado", "Resumen", "Documentos"].map(q).join(";"));
+		(data.cuadres || []).forEach((c) => {
+			L.push([c.titulo, c.ok ? "OK" : "REVISAR", c.resumen,
+				(c.docs || []).map((d) => `${d.name}${d.detalle ? ` (${d.detalle})` : ""}`).join(" | ")].map(q).join(";"));
+		});
+		L.push("");
+		const head = ["Código", "Descripción", "Unidad", "Primer ingreso", "Doc primer ingreso", "Usuario primer ingreso", "Bodega primer ingreso",
+			"Saldo inicial", "Recibido", "Enviado", "Ingreso directo", "Vendido entera", "Vendido fracción", "Devoluciones", "Salidas",
+			"Reajustes", "Otros", "Sistema al corte", "En tránsito"];
+		if (data.con_conteo) head.push("Conteo físico", "Diferencia", "Piezas");
+		head.push("Traslados recibidos", "Alertas");
+		L.push(head.map(q).join(";"));
+		const num = (v) => (v === null || v === undefined) ? "" : String(Math.round(v * 1000) / 1000);
+		(data.rows || []).concat(this._trz_sumas_csv(data.rows || [])).forEach((r) => {
+			const cols = [r.item_code, r.item_name, r.stock_uom, r.primer_ingreso_fecha, r.primer_ingreso_doc, r.primer_ingreso_usuario, r.primer_ingreso_bodega]
+				.map(q).concat([r.saldo_inicial, r.recibido, r.enviado, r.ingreso_directo, r.ventas_entera, r.ventas_fraccion, r.devoluciones,
+					r.salidas, r.reajustes, r.otros, r.saldo_sistema, r.saldo_transito].map(num));
+			if (data.con_conteo) cols.push(num(r.conteo), num(r.diferencia), num(r.diferencia_piezas));
+			cols.push(q((r.traslados_recibidos || []).join(" ")), q((r.alertas || []).join(" | ")));
+			L.push(cols.join(";"));
+		});
+		L.push("");
+		L.push(q("Recomendaciones de control de inventario"));
+		this._trz_recomendaciones().forEach((t, i) => L.push(q(`${i + 1}. ${t}`)));
+		return "﻿" + L.join("\n");
 	}
 
 	// Condición de venta del informe «Ventas por Vendedor». Colores: slots 1–3
@@ -13942,6 +14848,19 @@ body.facex-fullscreen-mode .ef-main-layout {
 			(data.invoices || []).forEach(r => {
 				csvContent += `${q(r.name)},${q(r.posting_date)},${q(r.due_date)},${q(r.vendedor)},${q(r.customer_name || r.customer)},${q(r.establecimiento)},${q((cond[r.condicion] || {}).label || r.condicion)},${q(r.plantilla)},${q(r.bfel_status)},${r.grand_total},${r.pagado},${r.saldo}\n`;
 			});
+		} else if (["inventory_trace", "inventory_flow", "inventory_new"].includes(report_id)) {
+			csvContent = "data:text/csv;charset=utf-8,";
+			csvContent += encodeURIComponent(report_id === "inventory_trace" ? this._trz_csv(data) : this._trz_flow_csv(data));
+			filename = report_id !== "inventory_trace"
+				? `${report_id === "inventory_new" ? "codigos_nuevos" : "trazabilidad_general"}_${data.vista}_${data.end_date}.csv`
+				: `trazabilidad_${(data.warehouse || "bodega").replace(/[^A-Za-z0-9]+/g, "_")}_${data.end_date}.csv`;
+			const link = document.createElement("a");
+			link.setAttribute("href", csvContent);
+			link.setAttribute("download", filename);
+			document.body.appendChild(link);
+			link.click();
+			document.body.removeChild(link);
+			return;
 		} else if (report_id === "system_audit") {
 			csvContent += "Usuario,Cotizaciones (cant),Cotizaciones (monto),Facturas No Enviar (cant),Facturas No Enviar (monto),Facturas Enviar (cant),Facturas Enviar (monto),Pagos (cant),Pagos (monto),Guias Pendientes (cant),Guias Pendientes (monto),Total Operaciones\n";
 			(data.rows || []).forEach(r => {
@@ -17972,6 +18891,29 @@ function _esc(str) {
 		.replace(/</g, "&lt;")
 		.replace(/>/g, "&gt;")
 		.replace(/"/g, "&quot;");
+}
+
+// Enlace a un documento desde los informes: siempre dentro de FacEx, nunca al
+// escritorio de ERPNext (/app/<doctype>/…). Un documento sin pantalla en FacEx
+// se muestra como texto. label: texto visible si no es el nombre.
+function _facex_doc_href(doctype, name) {
+	const n = encodeURIComponent(name || "");
+	switch (doctype) {
+		case "Sales Invoice": return `/app/facex?invoice=${n}`;
+		case "Stock Entry": return `/app/facex-inventario?movimiento=${n}`;
+		case "Purchase Receipt": return `/app/facex-compras?entrada=${n}`;
+		case "Purchase Invoice": return `/app/facex-compras?factura=${n}`;
+		case "Purchase Order": return `/app/facex-compras?orden=${n}`;
+		default: return null;
+	}
+}
+
+function _facex_doc_link(doctype, name, label) {
+	const href = name ? _facex_doc_href(doctype, name) : null;
+	const txt = _esc(label || name);
+	return href
+		? `<a href="${href}" target="_blank" rel="noopener">${txt}</a>`
+		: `<span title="${_esc(doctype)}: sin pantalla en FacEx">${txt}</span>`;
 }
 
 function _fmt(n) {

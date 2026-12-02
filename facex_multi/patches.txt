@@ -62,3 +62,4 @@ facex_multi.patches.v1_0.exige_vendedor
 facex_multi.patches.v1_0.analitica
 facex_multi.patches.v1_0.multimoneda
 facex_multi.patches.v1_0.multimoneda_pagos
+facex_multi.patches.v1_0.trazabilidad_inventario

@@ -5,12 +5,22 @@ Reportes de Inventario del page FacEx: Kardex de Movimientos, Existencias
 (status/antigüedad/sin rotación) y Trazabilidad Serie/Lote.
 Solo lectura — consultas directas sobre Stock Entry / Stock Ledger Entry /
 Bin / Serial No / Batch nativos de ERPNext. No se recalcula valuación ni stock.
+
+Inicio de operación (api/corte.py, decidido por el usuario 2026-12-02, mismas
+reglas que la Trazabilidad de Inventario): para quien está sujeto al corte, los
+informes con rango de fechas arrancan en la fecha de inicio de operación y todo
+lo anterior es SALDO INICIAL al día previo — no se lista ningún documento
+anterior, y una anulación de un documento anterior al corte se netea dentro del
+saldo inicial (no aparece como movimiento posterior). Las existencias no
+cambian. Las salidas de corrección («Descuento de inventario … factura X») se
+etiquetan como corrección de esa venta, como en la Trazabilidad.
 """
 from __future__ import annotations
 
 import frappe
-from frappe.utils import today, get_first_day, get_last_day, add_days, getdate, flt
+from frappe.utils import today, get_first_day, get_last_day, add_days, getdate, flt, cint
 
+from facex_multi.api.corte import acotar_periodo, corte_meta, get_corte_fecha
 from facex_multi.api.costs import (
     COST_BASIS_LABELS,
     get_item_costs,
@@ -60,6 +70,17 @@ def _item_group_condition(item_groups, params, alias="i"):
         return None
     params["item_groups"] = tuple(groups)
     return f"{alias}.item_group IN %(item_groups)s"
+
+
+def _item_name_condition(item_name, params, col="sle.item_code"):
+    """Filtro «Descripción (contiene)»: el código cuyo nombre, descripción o
+    código contenga el texto (LIKE). None si no se pidió."""
+    txt = (item_name or "").strip()
+    if not txt:
+        return None
+    params["f_item_name"] = f"%{txt}%"
+    return (f"{col} IN (SELECT xi.name FROM `tabItem` xi WHERE xi.item_name LIKE %(f_item_name)s"
+            " OR xi.description LIKE %(f_item_name)s OR xi.name LIKE %(f_item_name)s)")
 
 
 def _sort_rows(rows, sort_by, sort_dir, numeric_keys=()):
@@ -186,7 +207,16 @@ def _establecimiento_condition(company: str, establecimiento, alias: str = "sle"
 # 1. Kardex de Movimientos (Entradas + Salidas + Transferencias)
 # ---------------------------------------------------------------------------
 
-def _parear_anulaciones(canceladas: list) -> dict:
+def _es_correccion_venta(r) -> bool:
+    """Salida de corrección: Material Issue con comentario «Descuento de
+    inventario … factura X». Rebaja lo que esa factura no rebajó; la
+    Trazabilidad la cuenta como venta de la factura (ver api.trazabilidad)."""
+    from facex_multi.api.trazabilidad import _CORRECCION_RE
+    return (r.get("voucher_type") == "Stock Entry" and r.get("se_purpose") == "Material Issue"
+            and bool(_CORRECCION_RE.match(r.get("se_remarks") or "")))
+
+
+def _parear_anulaciones(canceladas: list, corte=None) -> dict:
     """{sle_name: {"fecha", "reverso", "separado"}} para los asientos de stock
     CANCELADOS.
 
@@ -198,7 +228,11 @@ def _parear_anulaciones(canceladas: list) -> dict:
         kardex muestra el + y el − donde ocurrieron.
       * Anulado el mismo día: netean a cero y se listan sin contar.
     `canceladas` necesita sle_name, sle_creation, posting_date, voucher_type,
-    voucher_no, voucher_detail_no, item_code y warehouse."""
+    voucher_no, voucher_detail_no, item_code y warehouse.
+
+    Con `corte` (inicio de operación): si el original es anterior al corte, el
+    par netea dentro del saldo inicial aunque se haya anulado después — lo
+    anterior al corte no se lista, igual que en la Trazabilidad."""
     grupos = {}
     for r in sorted(canceladas, key=lambda x: (x.sle_creation, x.sle_name)):
         k = (r.voucher_type, r.voucher_no, r.voucher_detail_no or "", r.item_code, r.warehouse)
@@ -213,6 +247,8 @@ def _parear_anulaciones(canceladas: list) -> dict:
                 continue
             fecha_anul = getdate(rev.sle_creation)
             separado = fecha_anul > getdate(orig.posting_date)
+            if corte and getdate(orig.posting_date) < corte:
+                separado = False
             out[orig.sle_name]["separado"] = separado
             out[rev.sle_name] = {
                 "fecha": fecha_anul if separado else getdate(rev.posting_date),
@@ -232,6 +268,7 @@ def get_kardex(
     establecimiento: str = None,
     owners=None,
     movement_types=None,
+    item_name: str = None,
 ):
     """
     Kardex completo: TODO documento que haya afectado el stock de la compañía
@@ -253,6 +290,7 @@ def get_kardex(
 
     from_date = from_date or get_first_day(today())
     to_date = to_date or get_last_day(today())
+    from_date, corte = acotar_periodo(company, from_date, to_date)
 
     # Condiciones de ÁMBITO (definen el inventario que se está mirando: bodega,
     # sucursal, producto). Con ellas se calculan saldo inicial/final y los saldos
@@ -274,11 +312,15 @@ def get_kardex(
     if item_code:
         scope.append("sle.item_code = %(item_code)s")
         params["item_code"] = item_code
+    nm_cond = _item_name_condition(item_name, params, "sle.item_code")
+    if nm_cond:
+        scope.append(nm_cond)
 
     try:
         est_cond, est_val = _establecimiento_condition(company, establecimiento, "sle")
     except _NoWarehousesForEstablecimiento:
-        return {"from_date": str(from_date), "to_date": str(to_date), "rows": [], "summary": None}
+        return {"from_date": str(from_date), "to_date": str(to_date), "rows": [], "summary": None,
+                **corte_meta(corte)}
     if est_cond:
         scope.append(est_cond)
         params["wh_list"] = est_val
@@ -327,7 +369,7 @@ def get_kardex(
     canceladas = frappe.db.sql(
         sel + " AND sle.is_cancelled = 1 AND sle.posting_date <= %(to_date)s", params, as_dict=True,
     )
-    pares = _parear_anulaciones(canceladas)
+    pares = _parear_anulaciones(canceladas, corte)
     f_desde, f_hasta = getdate(from_date), getdate(to_date)
     for r in raw:
         r["posting_datetime"] = r.posting_datetime or r.sle_creation
@@ -385,6 +427,8 @@ def get_kardex(
                 base = "Transferencia"
             elif r.se_purpose == "Manufacture":
                 base = "Transf. Entrada" if qty > 0 else "Transf. Salida"
+            elif _es_correccion_venta(r):
+                base = "Corrección Factura Venta"
             else:
                 base = "Entrada Inv" if r.se_purpose == "Material Receipt" or (r.se_purpose != "Material Issue" and qty > 0) else "Salida Inv"
         else:
@@ -460,7 +504,7 @@ def get_kardex(
     }
 
     # Tipos que realmente existen en el ámbito (para que el filtro no ofrezca los que nadie usa).
-    _orden = ["Factura Venta", "Nota de Crédito Venta", "Nota de Entrega", "Devolución Venta",
+    _orden = ["Factura Venta", "Corrección Factura Venta", "Nota de Crédito Venta", "Nota de Entrega", "Devolución Venta",
               "Factura Compra", "Nota de Crédito Compra", "Entrada Compra", "Devolución Compra",
               "Entrada Inv", "Salida Inv", "Transferencia", "Transf. Entrada", "Transf. Salida", "Conciliación Inv"]
     presentes = {r.movement_type_label for r in raw}
@@ -509,6 +553,7 @@ def get_kardex(
         "from_date": str(from_date), "to_date": str(to_date),
         "rows": rows, "groups": group_list, "summary": summary, "truncated": truncated,
         "tipos": tipos_disponibles, "timeline": timeline, "can_view_costs": can_costs,
+        **corte_meta(corte),
     }
 
 
@@ -533,6 +578,7 @@ def get_voucher_preview(voucher_type: str, voucher_no: str, company: str = None)
     doc = frappe.get_doc(voucher_type, voucher_no)
     if doc.company != company:
         frappe.throw("El documento no pertenece a la compañía activa.", frappe.PermissionError)
+    _assert_despues_del_corte(company, doc)
 
     allowed = get_facex_allowed_warehouses(company)
     whs = set()
@@ -579,13 +625,27 @@ def get_voucher_preview(voucher_type: str, voucher_no: str, company: str = None)
     }
 
 
+def _assert_despues_del_corte(company: str, doc) -> None:
+    """Un documento anterior al inicio de operación no se abre desde los
+    informes (lo anterior es saldo inicial). Las facturas marcadas «Es Saldo
+    Inicial» sí, como en el resto de FacEx."""
+    corte = get_corte_fecha(company)
+    fecha = doc.get("posting_date")
+    if not corte or not fecha or getdate(fecha) >= corte or cint(doc.get("custom_es_saldo_inicial")):
+        return
+    frappe.throw(
+        "<b>{0}</b> es anterior al inicio de operación ({1}); forma parte del saldo inicial "
+        "y ya no puede consultarse.".format(frappe.utils.escape_html(doc.name), frappe.utils.formatdate(corte)),
+        frappe.PermissionError, title="Documento fuera del período")
+
+
 # ---------------------------------------------------------------------------
 # 2. Existencias: status por almacén / antigüedad / sin rotación
 # ---------------------------------------------------------------------------
 
 @frappe.whitelist()
 def get_stock_status(company: str = None, warehouse: str = None, item_code: str = None,
-                     establecimiento: str = None, item_groups=None):
+                     establecimiento: str = None, item_groups=None, item_name: str = None):
     """Balance actual por almacén (Bin) — foto de hoy."""
     company = _check_report_access(company, "reporte_inv_existencias")
 
@@ -598,6 +658,9 @@ def get_stock_status(company: str = None, warehouse: str = None, item_code: str 
     if item_code:
         conditions.append("b.item_code = %(item_code)s")
         params["item_code"] = item_code
+    nm_cond = _item_name_condition(item_name, params, "b.item_code")
+    if nm_cond:
+        conditions.append(nm_cond)
     ig_cond = _item_group_condition(item_groups, params)
     if ig_cond:
         conditions.append(ig_cond)
@@ -631,7 +694,7 @@ def get_stock_status(company: str = None, warehouse: str = None, item_code: str 
 
 @frappe.whitelist()
 def get_stock_aging(company: str = None, warehouse: str = None, item_code: str = None,
-                    establecimiento: str = None, item_groups=None):
+                    establecimiento: str = None, item_groups=None, item_name: str = None):
     """
     Antigüedad práctica: días desde el ÚLTIMO ingreso (Stock Ledger Entry con
     actual_qty > 0) por ítem+almacén con stock actual. No es FIFO layer-by-layer
@@ -639,9 +702,11 @@ def get_stock_aging(company: str = None, warehouse: str = None, item_code: str =
     de leer para el usuario final.
     """
     company = _check_report_access(company, "reporte_inv_existencias")
+    corte = get_corte_fecha(company)
+    saldo_al = add_days(corte, -1) if corte else None
 
     conditions = ["w.company = %(company)s", "b.actual_qty > 0"]
-    params = {"company": company}
+    params = {"company": company, "desde_corte": corte or getdate("1900-01-01")}
     wh_cond, wh_params = _warehouse_condition(company, warehouse, "b")
     if wh_cond:
         conditions.append(wh_cond)
@@ -649,6 +714,9 @@ def get_stock_aging(company: str = None, warehouse: str = None, item_code: str =
     if item_code:
         conditions.append("b.item_code = %(item_code)s")
         params["item_code"] = item_code
+    nm_cond = _item_name_condition(item_name, params, "b.item_code")
+    if nm_cond:
+        conditions.append(nm_cond)
     ig_cond = _item_group_condition(item_groups, params)
     if ig_cond:
         conditions.append(ig_cond)
@@ -670,6 +738,7 @@ def get_stock_aging(company: str = None, warehouse: str = None, item_code: str =
                      AND sle.warehouse = b.warehouse
                      AND sle.actual_qty > 0
                      AND sle.is_cancelled = 0
+                     AND sle.posting_date >= %(desde_corte)s
                ) AS last_receipt_date
         FROM `tabBin` b
         INNER JOIN `tabWarehouse` w ON w.name = b.warehouse
@@ -684,6 +753,10 @@ def get_stock_aging(company: str = None, warehouse: str = None, item_code: str =
 
     today_date = getdate(today())
     for r in rows:
+        if not r.last_receipt_date and corte:
+            # Sin ingresos desde el inicio de operación: viene del saldo inicial.
+            r["last_receipt_date"] = str(saldo_al)
+            r["saldo_inicial"] = 1
         if r.last_receipt_date:
             r["days_in_stock"] = (today_date - getdate(r.last_receipt_date)).days
         else:
@@ -700,12 +773,13 @@ def get_stock_aging(company: str = None, warehouse: str = None, item_code: str =
         else:
             r["bucket"] = "+90 días"
 
-    return {"rows": rows}
+    return {"rows": rows, **corte_meta(corte)}
 
 
 @frappe.whitelist()
 def get_non_moving_items(company: str = None, warehouse: str = None, days: int = 60,
-                         item_code: str = None, establecimiento: str = None, item_groups=None):
+                         item_code: str = None, establecimiento: str = None, item_groups=None,
+                         item_name: str = None):
     """
     Productos con stock actual que NO han tenido ninguna salida (actual_qty < 0
     en Stock Ledger Entry — cualquier documento: Stock Entry, Factura de Venta,
@@ -714,9 +788,10 @@ def get_non_moving_items(company: str = None, warehouse: str = None, days: int =
     company = _check_report_access(company, "reporte_inv_existencias")
     days = 60 if days is None or days == "" else int(days)
     cutoff = add_days(today(), -days)
+    corte = get_corte_fecha(company)
 
     conditions = ["w.company = %(company)s", "b.actual_qty > 0"]
-    params = {"company": company, "cutoff": cutoff}
+    params = {"company": company, "cutoff": cutoff, "desde_corte": corte or getdate("1900-01-01")}
     wh_cond, wh_params = _warehouse_condition(company, warehouse, "b")
     if wh_cond:
         conditions.append(wh_cond)
@@ -724,13 +799,16 @@ def get_non_moving_items(company: str = None, warehouse: str = None, days: int =
     if item_code:
         conditions.append("b.item_code = %(item_code)s")
         params["item_code"] = item_code
+    nm_cond = _item_name_condition(item_name, params, "b.item_code")
+    if nm_cond:
+        conditions.append(nm_cond)
     ig_cond = _item_group_condition(item_groups, params)
     if ig_cond:
         conditions.append(ig_cond)
     try:
         est_cond, est_val = _establecimiento_condition(company, establecimiento, "b")
     except _NoWarehousesForEstablecimiento:
-        return {"days": days, "cutoff": str(cutoff), "rows": []}
+        return {"days": days, "cutoff": str(cutoff), "rows": [], **corte_meta(corte)}
     if est_cond:
         conditions.append(est_cond)
         params["wh_list"] = est_val
@@ -745,6 +823,7 @@ def get_non_moving_items(company: str = None, warehouse: str = None, days: int =
                      AND sle.warehouse = b.warehouse
                      AND sle.actual_qty < 0
                      AND sle.is_cancelled = 0
+                     AND sle.posting_date >= %(desde_corte)s
                ) AS last_outgoing_date
         FROM `tabBin` b
         INNER JOIN `tabWarehouse` w ON w.name = b.warehouse
@@ -760,13 +839,14 @@ def get_non_moving_items(company: str = None, warehouse: str = None, days: int =
     can_costs = get_facex_can_view_costs(company)
     if not can_costs:
         _strip_cost_fields(rows, ("valuation_rate",))
-    return {"days": days, "cutoff": str(cutoff), "rows": rows, "can_view_costs": can_costs}
+    return {"days": days, "cutoff": str(cutoff), "rows": rows, "can_view_costs": can_costs, **corte_meta(corte)}
 
 
 @frappe.whitelist()
 def export_existencias(company: str = None, tab: str = "status", formato: str = "xlsx",
                        warehouse: str = None, item_code: str = None, establecimiento: str = None,
-                       item_groups=None, days=60, sort_by: str = None, sort_dir: str = "asc"):
+                       item_groups=None, days=60, sort_by: str = None, sort_dir: str = "asc",
+                       item_name: str = None):
     """Exporta el reporte de Existencias (pestaña `tab`: status / aging / nonmoving)
     a `formato` xlsx o pdf, respetando los filtros, el orden y el permiso de costos."""
     company_eff = get_effective_company(company)
@@ -774,7 +854,7 @@ def export_existencias(company: str = None, tab: str = "status", formato: str = 
     numeric_keys = ("actual_qty", "valuation_rate", "stock_value", "days_in_stock")
 
     if tab == "status":
-        data = get_stock_status(company, warehouse, item_code, establecimiento, item_groups)
+        data = get_stock_status(company, warehouse, item_code, establecimiento, item_groups, item_name=item_name)
         cc = data.get("can_view_costs")
         rows = _sort_rows(data["rows"], sort_by, sort_dir, numeric_keys)
         headers = ["Código", "Nombre", "Grupo", "Almacén", "Cantidad"]
@@ -791,21 +871,24 @@ def export_existencias(company: str = None, tab: str = "status", formato: str = 
         titulo = "Existencias — Status por Almacén"
 
     elif tab == "aging":
-        data = get_stock_aging(company, warehouse, item_code, establecimiento, item_groups)
+        data = get_stock_aging(company, warehouse, item_code, establecimiento, item_groups, item_name=item_name)
         rows = _sort_rows(data["rows"], sort_by, sort_dir, numeric_keys)
         headers = ["Código", "Nombre", "Grupo", "Almacén", "Cantidad", "Último Ingreso", "Días", "Rango"]
         num = {4, 6}
         matrix = []
         for r in rows:
             d = r.get("days_in_stock")
+            ult = r.get("last_receipt_date") or ""
+            if r.get("saldo_inicial"):
+                ult = f"Saldo inicial al {frappe.utils.formatdate(ult)}"
             matrix.append([
                 r["item_code"], r["item_name"], r.get("item_group"), r["warehouse"], r["actual_qty"],
-                r.get("last_receipt_date") or "", "" if d is None else d, r.get("bucket"),
+                ult, "" if d is None else d, r.get("bucket"),
             ])
         titulo = "Existencias — Antigüedad"
 
     else:  # nonmoving
-        data = get_non_moving_items(company, warehouse, days, item_code, establecimiento, item_groups)
+        data = get_non_moving_items(company, warehouse, days, item_code, establecimiento, item_groups, item_name=item_name)
         cc = data.get("can_view_costs")
         for r in data["rows"]:
             vr = r.get("valuation_rate")
@@ -822,7 +905,9 @@ def export_existencias(company: str = None, tab: str = "status", formato: str = 
             line = [r["item_code"], r["item_name"], r.get("item_group"), r["warehouse"], r["actual_qty"]]
             if cc:
                 line += [r.get("stock_value")]
-            line += [r.get("last_outgoing_date") or "Nunca"]
+            sin = (f"Sin salidas desde el {frappe.utils.formatdate(data['corte_inventario'])}"
+                   if data.get("corte_inventario") else "Nunca")
+            line += [r.get("last_outgoing_date") or sin]
             matrix.append(line)
         titulo = f"Existencias — Sin Rotación (>{data.get('days', days)} días sin salida)"
 
@@ -836,6 +921,8 @@ def export_existencias(company: str = None, tab: str = "status", formato: str = 
             filtros.append(f"Grupos: {', '.join(groups)}")
         if item_code:
             filtros.append(f"Ítem: {item_code}")
+        if (item_name or "").strip():
+            filtros.append(f"Descripción contiene: {item_name.strip()}")
         _pdf_response(fbase, titulo, company_eff, " · ".join(filtros) or "Sin filtros",
                       headers, matrix, tuple(num))
     else:
@@ -847,14 +934,19 @@ def export_existencias(company: str = None, tab: str = "status", formato: str = 
 # ---------------------------------------------------------------------------
 
 @frappe.whitelist()
-def get_serial_traceability(company: str = None, item_code: str = None, serial_no: str = None, warehouse: str = None, establecimiento: str = None, owners=None):
+def get_serial_traceability(company: str = None, item_code: str = None, serial_no: str = None, warehouse: str = None, establecimiento: str = None, owners=None, item_name: str = None):
     company = _check_report_access(company, "reporte_inv_trazabilidad")
+    corte = get_corte_fecha(company)
 
     conditions = ["s.company = %(company)s"]
-    params = {"company": company}
+    # Último movimiento desde el inicio de operación (lo anterior es saldo inicial).
+    params = {"company": company, "desde_corte": corte or getdate("1900-01-01")}
     if item_code:
         conditions.append("s.item_code = %(item_code)s")
         params["item_code"] = item_code
+    nm_cond = _item_name_condition(item_name, params, "s.item_code")
+    if nm_cond:
+        conditions.append(nm_cond)
     if serial_no:
         conditions.append("s.name LIKE %(serial_no)s")
         params["serial_no"] = f"%{serial_no}%"
@@ -897,7 +989,7 @@ def get_serial_traceability(company: str = None, item_code: str = None, serial_n
                        ) AS rn
                 FROM `tabSerial and Batch Entry` sbe
                 INNER JOIN `tabSerial and Batch Bundle` sbb ON sbb.name = sbe.parent
-                WHERE sbb.is_cancelled = 0
+                WHERE sbb.is_cancelled = 0 AND sbb.posting_date >= %(desde_corte)s
             ) ranked
             WHERE rn = 1
         ) lt ON lt.serial_no = s.name
@@ -915,7 +1007,7 @@ def get_serial_traceability(company: str = None, item_code: str = None, serial_n
 
 
 @frappe.whitelist()
-def get_batch_traceability(company: str = None, item_code: str = None, batch_no: str = None, warehouse: str = None, establecimiento: str = None, owners=None):
+def get_batch_traceability(company: str = None, item_code: str = None, batch_no: str = None, warehouse: str = None, establecimiento: str = None, owners=None, item_name: str = None):
     company = _check_report_access(company, "reporte_inv_trazabilidad")
 
     conditions = ["sle.company = %(company)s", "sle.batch_no IS NOT NULL", "sle.batch_no != ''", "sle.is_cancelled = 0"]
@@ -923,6 +1015,9 @@ def get_batch_traceability(company: str = None, item_code: str = None, batch_no:
     if item_code:
         conditions.append("sle.item_code = %(item_code)s")
         params["item_code"] = item_code
+    nm_cond = _item_name_condition(item_name, params, "sle.item_code")
+    if nm_cond:
+        conditions.append(nm_cond)
     if batch_no:
         conditions.append("sle.batch_no LIKE %(batch_no)s")
         params["batch_no"] = f"%{batch_no}%"
@@ -1035,6 +1130,7 @@ def get_kardex_producto(company: str = None, item_code: str = None, from_date: s
 
     from_date = from_date or get_first_day(today())
     to_date = to_date or get_last_day(today())
+    from_date, corte = acotar_periodo(company, from_date, to_date)
     basis = normalize_basis(cost_basis)
     can_costs = get_facex_can_view_costs(company)
     unit_cost = resolve_cost(item_code, company, basis, allowed_warehouses=_allowed_wh(company))
@@ -1060,7 +1156,8 @@ def get_kardex_producto(company: str = None, item_code: str = None, from_date: s
         est_cond, est_val = _establecimiento_condition(company, establecimiento, "sle")
     except _NoWarehousesForEstablecimiento:
         return {"from_date": str(from_date), "to_date": str(to_date), "item_code": item_code,
-                "item_name": item_name, "rows": [], "can_view_costs": can_costs, "summary": {}}
+                "item_name": item_name, "rows": [], "can_view_costs": can_costs, "summary": {},
+                **corte_meta(corte)}
     if est_cond:
         conditions.append(est_cond)
         params["wh_list"] = est_val
@@ -1102,7 +1199,7 @@ def get_kardex_producto(company: str = None, item_code: str = None, from_date: s
     canceladas = frappe.db.sql(
         sel + " AND sle.is_cancelled = 1 AND sle.posting_date <= %(to_date)s", params, as_dict=True,
     )
-    pares = _parear_anulaciones(canceladas)
+    pares = _parear_anulaciones(canceladas, corte)
     f_desde, f_hasta = getdate(from_date), getdate(to_date)
     for r in rows:
         r["posting_datetime"] = r.posting_datetime or r.sle_creation
@@ -1152,7 +1249,7 @@ def get_kardex_producto(company: str = None, item_code: str = None, from_date: s
         "item_code": item_code, "item_name": item_name,
         "opening_qty": opening_qty,
         "opening_value": opening_value if can_costs else None,
-        "rows": rows, "can_view_costs": can_costs,
+        "rows": rows, "can_view_costs": can_costs, **corte_meta(corte),
         "summary": {
             "final_qty": running_qty,
             "final_value": running_val if can_costs else None,
@@ -1177,6 +1274,12 @@ def export_kardex_producto_excel(company: str = None, item_code: str = None, fro
         headers += ["Costo Unit.", "Valor Movimiento", "Saldo Valorizado", "Valor Real SLE"]
     headers += ["Estado"]
     matrix = [headers]
+    # Primera fila: saldo inicial al día previo a «Desde» (con corte, al día
+    # previo al inicio de operación).
+    apertura = [str(add_days(data["from_date"], -1)), "Saldo inicial", "", "", None, None, data.get("opening_qty")]
+    if cc:
+        apertura += [None, None, data.get("opening_value"), None]
+    matrix.append(apertura + [""])
     for r in rows:
         line = [str(r.get("posting_date") or ""), r.get("voucher_no"), r.get("movement_type_label"),
                 r.get("warehouse"), r.get("qty_in"), r.get("qty_out"), r.get("balance_qty")]
@@ -1194,7 +1297,7 @@ def export_kardex_producto_excel(company: str = None, item_code: str = None, fro
 
 @frappe.whitelist()
 def get_stock_valuation(company: str = None, warehouse: str = None, item_group: str = None,
-                        establecimiento: str = None, cost_basis: str = "estandar"):
+                        establecimiento: str = None, cost_basis: str = "estandar", item_name: str = None):
     """Foto del valor de existencias por almacén y grupo de artículo, valorizada a
     la base de costo elegida, con reconciliación contra el saldo GL de las cuentas
     tipo 'Stock' de la compañía."""
@@ -1211,6 +1314,9 @@ def get_stock_valuation(company: str = None, warehouse: str = None, item_group: 
     if item_group:
         conditions.append("i.item_group = %(item_group)s")
         params["item_group"] = item_group
+    nm_cond = _item_name_condition(item_name, params, "b.item_code")
+    if nm_cond:
+        conditions.append(nm_cond)
     try:
         est_cond, est_val = _establecimiento_condition(company, establecimiento, "b")
     except _NoWarehousesForEstablecimiento:
@@ -1283,8 +1389,8 @@ def get_stock_valuation(company: str = None, warehouse: str = None, item_group: 
 
 @frappe.whitelist()
 def export_stock_valuation_excel(company: str = None, warehouse: str = None, item_group: str = None,
-                                 establecimiento: str = None, cost_basis: str = "estandar"):
-    data = get_stock_valuation(company, warehouse, item_group, establecimiento, cost_basis)
+                                 establecimiento: str = None, cost_basis: str = "estandar", item_name: str = None):
+    data = get_stock_valuation(company, warehouse, item_group, establecimiento, cost_basis, item_name=item_name)
     rows = data["rows"]
     if not rows:
         frappe.throw("No hay existencias para exportar con los filtros seleccionados.")
@@ -1308,7 +1414,7 @@ def export_stock_valuation_excel(company: str = None, warehouse: str = None, ite
 
 @frappe.whitelist()
 def get_expiring_batches(company: str = None, warehouse: str = None, item_code: str = None,
-                         establecimiento: str = None, days_ahead=30, include_expired=1):
+                         establecimiento: str = None, days_ahead=30, include_expired=1, item_name: str = None):
     """Lotes con existencia vigente cuya fecha de vencimiento cae dentro de
     `days_ahead` días (o ya vencidos si `include_expired`)."""
     company = _check_report_access(company, "reporte_inv_vencimientos")
@@ -1327,6 +1433,9 @@ def get_expiring_batches(company: str = None, warehouse: str = None, item_code: 
     if item_code:
         conditions.append("sle.item_code = %(item_code)s")
         params["item_code"] = item_code
+    nm_cond = _item_name_condition(item_name, params, "sle.item_code")
+    if nm_cond:
+        conditions.append(nm_cond)
     wh_cond, wh_params = _warehouse_condition(company, warehouse, "sle")
     if wh_cond:
         conditions.append(wh_cond)
@@ -1382,8 +1491,9 @@ def get_expiring_batches(company: str = None, warehouse: str = None, item_code: 
 
 @frappe.whitelist()
 def export_expiring_batches_excel(company: str = None, warehouse: str = None, item_code: str = None,
-                                  establecimiento: str = None, days_ahead=30, include_expired=1):
-    data = get_expiring_batches(company, warehouse, item_code, establecimiento, days_ahead, include_expired)
+                                  establecimiento: str = None, days_ahead=30, include_expired=1, item_name: str = None):
+    data = get_expiring_batches(company, warehouse, item_code, establecimiento, days_ahead, include_expired,
+                                item_name=item_name)
     rows = data["rows"]
     if not rows:
         frappe.throw("No hay lotes para exportar con los filtros seleccionados.")
@@ -1408,7 +1518,7 @@ def export_expiring_batches_excel(company: str = None, warehouse: str = None, it
 @frappe.whitelist()
 def get_stock_turnover_abc(company: str = None, warehouse: str = None, item_group: str = None,
                            establecimiento: str = None, from_date: str = None, to_date: str = None,
-                           cost_basis: str = "estandar", owners=None):
+                           cost_basis: str = "estandar", owners=None, item_name: str = None):
     """Rotación de inventario y clasificación ABC por valor de consumo del periodo
     (por defecto, últimos 90 días). La clase ABC y la rotación se muestran siempre;
     los montos de valor solo con permiso `puede_ver_costos`."""
@@ -1417,6 +1527,7 @@ def get_stock_turnover_abc(company: str = None, warehouse: str = None, item_grou
     can_costs = get_facex_can_view_costs(company)
     to_date = to_date or today()
     from_date = from_date or add_days(to_date, -90)
+    from_date, corte = acotar_periodo(company, from_date, to_date)
 
     mv_conditions = ["sle.company = %(company)s", "sle.is_cancelled = 0",
                      "sle.posting_date BETWEEN %(from_date)s AND %(to_date)s"]
@@ -1432,11 +1543,14 @@ def get_stock_turnover_abc(company: str = None, warehouse: str = None, item_grou
     if item_group:
         mv_conditions.append("i.item_group = %(item_group)s")
         params["item_group"] = item_group
+    nm_cond = _item_name_condition(item_name, params, "sle.item_code")
+    if nm_cond:
+        mv_conditions.append(nm_cond)
     try:
         est_cond, est_val = _establecimiento_condition(company, establecimiento, "sle")
     except _NoWarehousesForEstablecimiento:
         return {"rows": [], "can_view_costs": can_costs, "summary": {},
-                "from_date": str(from_date), "to_date": str(to_date)}
+                "from_date": str(from_date), "to_date": str(to_date), **corte_meta(corte)}
     if est_cond:
         mv_conditions.append(est_cond)
         params["wh_list"] = est_val
@@ -1469,6 +1583,9 @@ def get_stock_turnover_abc(company: str = None, warehouse: str = None, item_grou
     if best_cond:
         bin_conditions.append(best_cond)
         bparams["wh_list"] = best_val
+    bnm_cond = _item_name_condition(item_name, bparams, "b.item_code")
+    if bnm_cond:
+        bin_conditions.append(bnm_cond)
     bin_rows = frappe.db.sql(
         f"""
         SELECT b.item_code, SUM(b.actual_qty) AS stock_final
@@ -1529,14 +1646,15 @@ def get_stock_turnover_abc(company: str = None, warehouse: str = None, item_grou
         _strip_cost_fields(rows, ("unit_cost", "consumo_valor", "pareto_pct"))
 
     return {"rows": rows, "can_view_costs": can_costs, "summary": summary,
-            "from_date": str(from_date), "to_date": str(to_date)}
+            "from_date": str(from_date), "to_date": str(to_date), **corte_meta(corte)}
 
 
 @frappe.whitelist()
 def export_stock_turnover_abc_excel(company: str = None, warehouse: str = None, item_group: str = None,
                                     establecimiento: str = None, from_date: str = None, to_date: str = None,
-                                    cost_basis: str = "estandar", owners=None):
-    data = get_stock_turnover_abc(company, warehouse, item_group, establecimiento, from_date, to_date, cost_basis, owners)
+                                    cost_basis: str = "estandar", owners=None, item_name: str = None):
+    data = get_stock_turnover_abc(company, warehouse, item_group, establecimiento, from_date, to_date, cost_basis, owners,
+                                  item_name=item_name)
     rows = data["rows"]
     if not rows:
         frappe.throw("No hay datos para exportar con los filtros seleccionados.")
@@ -1562,13 +1680,14 @@ def export_stock_turnover_abc_excel(company: str = None, warehouse: str = None, 
 @frappe.whitelist()
 def get_receipts_by_supplier(company: str = None, from_date: str = None, to_date: str = None,
                              supplier: str = None, item_code: str = None, establecimiento: str = None,
-                             owners=None):
+                             owners=None, item_name: str = None):
     """Resumen de ingresos de mercadería vía Facturas de Compra validadas del
     periodo, agrupado por proveedor y producto. (Purchase Receipt / Stock Entry
     manual quedan fuera de este reporte.)"""
     company = _check_report_access(company, "reporte_inv_entradas_proveedor")
     from_date = from_date or get_first_day(today())
     to_date = to_date or get_last_day(today())
+    from_date, corte = acotar_periodo(company, from_date, to_date)
     can_costs = get_facex_can_view_costs(company)
 
     conditions = ["pi.docstatus = 1", "pi.company = %(company)s",
@@ -1584,6 +1703,9 @@ def get_receipts_by_supplier(company: str = None, from_date: str = None, to_date
     if item_code:
         conditions.append("pii.item_code = %(item_code)s")
         params["item_code"] = item_code
+    nm_cond = _item_name_condition(item_name, params, "pii.item_code")
+    if nm_cond:
+        conditions.append(nm_cond)
     if establecimiento is not None and frappe.get_meta("Purchase Invoice").has_field("bfel_establecimiento"):
         conditions.append("pi.bfel_establecimiento = %(est)s")
         params["est"] = establecimiento
@@ -1626,7 +1748,7 @@ def get_receipts_by_supplier(company: str = None, from_date: str = None, to_date
 
     return {
         "rows": rows, "can_view_costs": can_costs,
-        "from_date": str(from_date), "to_date": str(to_date),
+        "from_date": str(from_date), "to_date": str(to_date), **corte_meta(corte),
         "summary": {
             "by_supplier": list(by_supplier.values()),
             "total_qty": total_qty,
@@ -1638,8 +1760,9 @@ def get_receipts_by_supplier(company: str = None, from_date: str = None, to_date
 @frappe.whitelist()
 def export_receipts_by_supplier_excel(company: str = None, from_date: str = None, to_date: str = None,
                                       supplier: str = None, item_code: str = None, establecimiento: str = None,
-                                      owners=None):
-    data = get_receipts_by_supplier(company, from_date, to_date, supplier, item_code, establecimiento, owners)
+                                      owners=None, item_name: str = None):
+    data = get_receipts_by_supplier(company, from_date, to_date, supplier, item_code, establecimiento, owners,
+                                    item_name=item_name)
     rows = data["rows"]
     if not rows:
         frappe.throw("No hay entradas para exportar con los filtros seleccionados.")

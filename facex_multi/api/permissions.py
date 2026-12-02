@@ -28,6 +28,7 @@ _ALL_PERM_FIELDS = [
     "reporte_recibos_pagos", "reporte_crecimiento_ventas",
     "reporte_imprimir_recibo", "reporte_analisis_utilidad",
     "reporte_auditoria_sistema", "reporte_ventas_vendedor", "reporte_cierre_general",
+    "reporte_trazabilidad",
     "comisionador", "analitica",
     "reporte_compras_antiguedad", "reporte_compras_periodo", "reporte_compras_pagos",
     "live_acceso", "live_sesiones", "live_facturar",
@@ -38,6 +39,8 @@ _ALL_PERM_FIELDS = [
 # Settings (acceso total heredado): solo con el check marcado o System Manager.
 _DENY_BY_DEFAULT_FIELDS = (
     "reporte_ventas_vendedor", "reporte_cierre_general",
+    # Trazabilidad de Inventario (Gerencia): solo con el check marcado.
+    "reporte_trazabilidad",
     # Comisiones de vendedores: dato sensible de pago → solo con el check marcado.
     "comisionador",
     # Analítica de ventas/clientes (Gerencia): solo con el check marcado.
@@ -253,6 +256,7 @@ PROFILE_PERM_FIELDS = [
     "reporte_auditoria_sistema",
     "reporte_ventas_vendedor",
     "reporte_cierre_general",
+    "reporte_trazabilidad",
     "comisionador",
     "analitica",
     "puede_compras",
