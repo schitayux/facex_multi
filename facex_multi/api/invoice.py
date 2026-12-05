@@ -317,6 +317,13 @@ def _assert_company_allowed(company: str) -> None:
     Solo aplica a usuarios con User Permission de Company (los demás siguen
     como antes); System Manager queda exento."""
     user = frappe.session.user
+    # soporte_chappsa: un acceso de soporte aprobado para una compañía solo trabaja en ella,
+    # aunque el usuario de soporte sea System Manager
+    compania_soporte = getattr(frappe.local, "soporte_compania", None)
+    if compania_soporte:
+        if company != compania_soporte:
+            frappe.throw(f"El acceso de soporte está limitado a la compañía '{compania_soporte}'.", frappe.PermissionError)
+        return
     if user == "Administrator" or "System Manager" in frappe.get_roles():
         return
     cache = getattr(frappe.local, "facex_allowed_companies", None)

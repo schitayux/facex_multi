@@ -78,6 +78,7 @@ _ALWAYS_PASS = (
 
 # Además, en modo "facex": descargas, impresión y 2FA que usan las pantallas.
 _FACEX_PASS = _ALWAYS_PASS + (
+    "/soporte",  # soporte_chappsa: aprobadores sin escritorio aprueban el acceso de soporte aquí
     "/files/",
     "/private/files/",
     "/printview",
