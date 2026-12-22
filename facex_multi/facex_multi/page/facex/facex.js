@@ -1277,6 +1277,12 @@ class EFastSalePage {
             <input type="text" id="ef-rep-item-name" class="ef-input" placeholder="p. ej. kuromi" style="padding: 6px 10px;" />
           </div>
 
+          <!-- excluir códigos / palabras (informes de trazabilidad) -->
+          <div class="ef-rep-filter ef-filter-excluir" style="display: flex; flex-direction: column; gap: 4px; width: 240px;">
+            <label class="ef-label" style="font-weight: 700; font-size: 10px;" title="Separe con comas. Cada término quita el código exacto o los productos que lo contengan en el nombre/descripción. También puede usar la ✕ junto a cada código del resultado.">No mostrar (códigos o palabras)</label>
+            <input type="text" id="ef-rep-excluir" class="ef-input" placeholder="p. ej. KU-001, llavero" style="padding: 6px 10px;" />
+          </div>
+
           <!-- vista de Trazabilidad General -->
           <div class="ef-rep-filter ef-filter-trz-vista" style="display: flex; flex-direction: column; gap: 4px; width: 190px;">
             <label class="ef-label" style="font-weight: 700; font-size: 10px;">Vista</label>
@@ -2604,6 +2610,7 @@ class EFastSalePage {
 			proveedor: ctrl(this.rep_supplier_ctrl),
 			bodegas: list(this.rep_warehouse_ctrl),
 			nombre: val("#ef-rep-item-name"),
+			excluir: val("#ef-rep-excluir"),
 			vista: val("#ef-rep-trz-vista"),
 			usuarios: list(this.rep_owner_ctrl),
 			vendedores: list(this.rep_sales_partner_ctrl),
@@ -2632,6 +2639,7 @@ class EFastSalePage {
 		set("#ef-rep-year", p.anio);
 		set("#ef-rep-month", p.mes);
 		set("#ef-rep-item-name", p.nombre);
+		set("#ef-rep-excluir", p.excluir);
 		set("#ef-rep-trz-vista", p.vista);
 		set("#ef-rep-cost-basis", p.costo);
 		set_ctrl(this.rep_customer_ctrl, p.cliente);
@@ -5164,6 +5172,8 @@ body.facex-fullscreen-mode .ef-main-layout {
 .ef-trz-cuadre summary { cursor: pointer; color: var(--ef-primary); font-weight: 600; }
 .ef-trz-cuadre ul { margin: 6px 0 0; padding-left: 16px; max-height: 180px; overflow-y: auto; }
 .ef-trz-cuadre li { margin-bottom: 3px; line-height: 1.4; }
+.ef-trz-excl { background: none; border: 0; padding: 0 0 0 6px; color: #94a3b8; font-size: 11px; cursor: pointer; line-height: 1; }
+.ef-trz-excl:hover { color: #dc2626; }
 .ef-trz-code { color: var(--ef-primary); font-weight: 700; cursor: pointer; text-decoration: underline dotted; background: none; border: 0; padding: 0; font: inherit; }
 .ef-trz-neg { color: var(--ef-danger); font-weight: 700; }
 .ef-trz-pos { color: var(--ef-success); font-weight: 700; }
@@ -5628,6 +5638,7 @@ body.facex-fullscreen-mode .ef-main-layout {
   #ef-report-filters .ef-filter-conteo,
   #ef-report-filters .ef-filter-conteo-guardado,
   #ef-report-filters .ef-filter-item-name,
+  #ef-report-filters .ef-filter-excluir,
   #ef-report-filters .ef-filter-owners,
   #ef-report-filters .ef-filter-price-list,
   #ef-report-filters .ef-filter-cost-basis,
@@ -12506,12 +12517,12 @@ body.facex-fullscreen-mode .ef-main-layout {
 		} else if (report_id === "system_audit") {
 			this.$body.find(".ef-filter-company, .ef-filter-date").show();
 		} else if (report_id === "inventory_trace") {
-			this.$body.find(".ef-filter-company, .ef-filter-date, .ef-filter-warehouse, .ef-filter-item, .ef-filter-item-group, .ef-filter-item-name, .ef-filter-conteo, .ef-filter-conteo-guardado").show();
+			this.$body.find(".ef-filter-company, .ef-filter-date, .ef-filter-warehouse, .ef-filter-item, .ef-filter-item-group, .ef-filter-item-name, .ef-filter-excluir, .ef-filter-conteo, .ef-filter-conteo-guardado").show();
 			this.$body.find("#ef-report-chart-container").show();
 			this._trz_bind_conteo();
 			this._trz_load_conteos_guardados();
 		} else if (report_id === "inventory_flow" || report_id === "inventory_new") {
-			this.$body.find(".ef-filter-company, .ef-filter-date, .ef-filter-warehouse, .ef-filter-item, .ef-filter-item-group, .ef-filter-item-name, .ef-filter-trz-vista").show();
+			this.$body.find(".ef-filter-company, .ef-filter-date, .ef-filter-warehouse, .ef-filter-item, .ef-filter-item-group, .ef-filter-item-name, .ef-filter-excluir, .ef-filter-trz-vista").show();
 			if (report_id === "inventory_new") {
 				this.$body.find(".ef-filter-conteo, .ef-filter-conteo-guardado").show();
 				this._trz_bind_conteo();
@@ -12638,6 +12649,7 @@ body.facex-fullscreen-mode .ef-main-layout {
 			method = "facex_multi.api.trazabilidad.get_trazabilidad_inventario";
 			args = { start_date, end_date, warehouse: whs, item_code, item_group,
 				item_name: (this.$body.find("#ef-rep-item-name").val() || "").trim(),
+				excluir: (this.$body.find("#ef-rep-excluir").val() || "").trim(),
 				conteo_guardado,
 				conteo: (!conteo_guardado && this._trz_conteo) ? JSON.stringify(this._trz_conteo.map) : "" };
 		} else if (report_id === "inventory_flow" || report_id === "inventory_new") {
@@ -12650,6 +12662,7 @@ body.facex-fullscreen-mode .ef-main-layout {
 				: "facex_multi.api.trazabilidad.get_trazabilidad_general";
 			args = { start_date, end_date, warehouse, item_code, item_group,
 				item_name: (this.$body.find("#ef-rep-item-name").val() || "").trim(),
+				excluir: (this.$body.find("#ef-rep-excluir").val() || "").trim(),
 				vista: this.$body.find("#ef-rep-trz-vista").val() || "codigo" };
 			if (report_id === "inventory_new") {
 				args.conteo_guardado = this.$body.find("#ef-rep-conteo-guardado").val() || "";
@@ -12758,6 +12771,8 @@ body.facex-fullscreen-mode .ef-main-layout {
 			[".ef-filter-establecimiento", "#ef-rep-establecimiento"],
 			[".ef-filter-payment-method", "#ef-rep-payment-method"],
 			[".ef-filter-doc-type", "#ef-rep-doc-type"],
+			[".ef-filter-item-name", "#ef-rep-item-name"],
+			[".ef-filter-excluir", "#ef-rep-excluir"],
 		].filter(([cls, src]) => {
 			if (!visible(cls) || !src) return false;
 			const v = typeof src === "string" ? this.$body.find(src).val() : src.get_value();
@@ -13584,7 +13599,7 @@ body.facex-fullscreen-mode .ef-main-layout {
 
 		if (!rows.length) { $empty.show(); this._trz_flow_note(owners, data); return; }
 		const $table = this.$body.find("#ef-report-table").addClass("ef-trz-grid");
-		const code = (r) => r._tot ? `<td class="ef-td ef-trz-stick" style="white-space:nowrap;">Total</td>` : `<td class="ef-td ef-trz-stick" style="white-space:nowrap;"><button type="button" class="ef-trz-code" data-trz-item="${_esc(r.item_code)}" title="Ver ruta completa">${_esc(r.item_code)}</button></td>`;
+		const code = (r) => r._tot ? `<td class="ef-td ef-trz-stick" style="white-space:nowrap;">Total</td>` : `<td class="ef-td ef-trz-stick" style="white-space:nowrap;"><button type="button" class="ef-trz-code" data-trz-item="${_esc(r.item_code)}" title="Ver ruta completa">${_esc(r.item_code)}</button><button type="button" class="ef-trz-excl" data-trz-excl="${_esc(r.item_code)}" title="No mostrar este código">✕</button></td>`;
 		const desc = (r) => r._tot ? `<td class="ef-td ef-trz-desc">${r._codigos} código${r._codigos === 1 ? "" : "s"}${r._filas !== r._codigos ? ` · ${r._filas} filas` : ""} <span style="color:var(--ef-text-muted);">(${_esc(r.stock_uom)})</span></td>${nuevo ? '<td class="ef-td"></td>' : ""}` : `<td class="ef-td ef-trz-desc" title="${_esc(r.item_name)}">${_esc(r.item_name)} <span style="color:var(--ef-text-muted);">(${_esc(r.stock_uom)})</span></td>`
 			+ (nuevo ? nacio(r) : "");
 		const nacio = (r) => `<td class="ef-td" style="font-size:10.5px; line-height:1.35; min-width:150px;">${r.nacio_fecha ? `<b>${_esc(r.nacio_fecha)}</b> · ${
@@ -13680,6 +13695,7 @@ body.facex-fullscreen-mode .ef-main-layout {
 		this._trz_flow_note(owners, data);
 		this._trz_freeze_header();
 		this._trz_bind_cell_docs(report_id, data);
+		this._trz_bind_excluir($tbody);
 		$tbody.off("click", ".ef-trz-code").on("click", ".ef-trz-code", (e) => {
 			e.preventDefault();
 			this._show_trz_ruta($(e.currentTarget).data("trz-item"), { company: data.company, end_date: data.end_date, warehouse: "" });
@@ -14090,7 +14106,7 @@ body.facex-fullscreen-mode .ef-main-layout {
 				}
 				return `
 					<tr data-item="${_esc(r.item_code)}">
-						<td class="ef-td ef-trz-stick" style="white-space:nowrap;"><button type="button" class="ef-trz-code" data-trz-item="${_esc(r.item_code)}" title="Ver ruta completa">${_esc(r.item_code)}</button>${flags}</td>
+						<td class="ef-td ef-trz-stick" style="white-space:nowrap;"><button type="button" class="ef-trz-code" data-trz-item="${_esc(r.item_code)}" title="Ver ruta completa">${_esc(r.item_code)}</button><button type="button" class="ef-trz-excl" data-trz-excl="${_esc(r.item_code)}" title="No mostrar este código">✕</button>${flags}</td>
 						<td class="ef-td ef-trz-desc" title="${_esc(r.item_name)}">${_esc(r.item_name)} <span style="color:var(--ef-text-muted);">(${_esc(r.stock_uom)})</span></td>
 						<td class="ef-td" style="font-size:11px; white-space:nowrap;">${r.primer_ingreso_fecha ? `${_esc(r.primer_ingreso_fecha)}<br><span style="color:var(--ef-text-muted);">${_esc(r.primer_ingreso_doc)} · ${_esc((r.primer_ingreso_usuario || "").split("@")[0])}</span>` : "—"}</td>
 						${body(r)}
@@ -14104,8 +14120,24 @@ body.facex-fullscreen-mode .ef-main-layout {
 		this._trz_freeze_header();
 		this._trz_bind_cell_docs("inventory_trace", data);
 		const open = (e) => { e.preventDefault(); this._show_trz_ruta($(e.currentTarget).data("trz-item"), data); };
+		this._trz_bind_excluir($tbody);
 		$tbody.off("click", ".ef-trz-code").on("click", ".ef-trz-code", open);
 		$chart.off("click", ".ef-trz-code").on("click", ".ef-trz-code", open);
+	}
+
+	// ✕ junto al código: lo agrega a «No mostrar» y vuelve a generar el informe.
+	_trz_bind_excluir($tbody) {
+		$tbody.off("click", ".ef-trz-excl").on("click", ".ef-trz-excl", (e) => {
+			e.preventDefault();
+			e.stopPropagation();
+			const code = String($(e.currentTarget).data("trz-excl") || "").trim();
+			if (!code) return;
+			const $in = this.$body.find("#ef-rep-excluir");
+			const terms = ($in.val() || "").split(",").map((t) => t.trim()).filter(Boolean);
+			if (!terms.includes(code)) terms.push(code);
+			$in.val(terms.join(", "));
+			this.$body.find("#ef-rep-btn-apply").trigger("click");
+		});
 	}
 
 	_show_trz_ruta(item_code, data) {

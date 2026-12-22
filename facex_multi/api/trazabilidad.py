@@ -45,6 +45,7 @@ Permiso: reporte_trazabilidad (deny-by-default, ver permissions.py).
 from __future__ import annotations
 
 import datetime
+import json
 import re
 from collections import defaultdict
 
@@ -245,9 +246,27 @@ def _in_clause(values, prefix: str, params: dict) -> str:
     return ", ".join(keys) or "''"
 
 
-def _item_filter_sql(item_code=None, item_group=None, item_name=None, col="sle.item_code"):
+def _parse_excluir(excluir) -> list:
+    """Términos a excluir: lista JSON o texto separado por comas / saltos de línea."""
+    if not excluir:
+        return []
+    if isinstance(excluir, str):
+        try:
+            excluir = json.loads(excluir) if excluir.strip().startswith("[") else re.split(r"[,\n;]+", excluir)
+        except ValueError:
+            excluir = re.split(r"[,\n;]+", excluir)
+    out = []
+    for t in excluir or []:
+        t = str(t or "").strip()
+        if t and t not in out:
+            out.append(t)
+    return out[:200]
+
+
+def _item_filter_sql(item_code=None, item_group=None, item_name=None, col="sle.item_code", excluir=None):
     """Condición sobre la columna de código: código exacto, grupo (con
-    subgrupos) y nombre/descripción que contenga el texto."""
+    subgrupos), nombre/descripción que contenga el texto y términos a excluir
+    (cada uno quita el código igual o los que lo contengan en nombre/descripción)."""
     cond, params = "", {}
     if item_code:
         cond += f" AND {col} = %(f_item)s"
@@ -263,6 +282,13 @@ def _item_filter_sql(item_code=None, item_group=None, item_name=None, col="sle.i
         cond += (f" AND {col} IN (SELECT i.name FROM `tabItem` i WHERE i.item_name LIKE %(f_name)s"
                  " OR i.description LIKE %(f_name)s OR i.name LIKE %(f_name)s)")
         params["f_name"] = f"%{item_name}%"
+    terms = _parse_excluir(excluir)
+    if terms:
+        ors = []
+        for i, t in enumerate(terms):
+            params[f"fx_c{i}"], params[f"fx_l{i}"] = t, f"%{t}%"
+            ors.append(f"i.name = %(fx_c{i})s OR i.item_name LIKE %(fx_l{i})s OR i.description LIKE %(fx_l{i})s")
+        cond += f" AND {col} NOT IN (SELECT i.name FROM `tabItem` i WHERE {' OR '.join(ors)})"
     return cond, params
 
 
@@ -354,7 +380,8 @@ def _transit_warehouses(company: str, warehouse: str) -> list:
 @frappe.whitelist()
 def get_trazabilidad_inventario(company: str = None, warehouse=None, start_date: str = None,
                                 end_date: str = None, item_code: str = None, item_group: str = None,
-                                conteo=None, item_name: str = None, conteo_guardado: str = None) -> dict:
+                                conteo=None, item_name: str = None, conteo_guardado: str = None,
+                                excluir=None) -> dict:
     company = _guard(company)
     conteo_info = None
     if conteo_guardado:
@@ -377,7 +404,7 @@ def get_trazabilidad_inventario(company: str = None, warehouse=None, start_date:
 
     # --- Universo de códigos --------------------------------------------------
     params = {"wh": wh, "end": end, "start": start}
-    icond, iparams = _item_filter_sql(item_code, item_group, item_name, "sle.item_code")
+    icond, iparams = _item_filter_sql(item_code, item_group, item_name, "sle.item_code", excluir)
     params.update(iparams)
 
     unknown_codes = []
@@ -1173,7 +1200,7 @@ def _transit_owners(company: str, whs: dict) -> dict:
 def get_trazabilidad_general(company: str = None, start_date: str = None, end_date: str = None,
                              item_code: str = None, item_group: str = None, item_name: str = None,
                              warehouse=None, vista: str = "codigo", _track: list = None,
-                             _codes: list = None) -> dict:
+                             _codes: list = None, excluir=None) -> dict:
     company = _guard(company)
     end = getdate(end_date or frappe.utils.today())
     start = getdate(start_date) if start_date else getdate("2000-01-01")
@@ -1196,7 +1223,7 @@ def get_trazabilidad_general(company: str = None, start_date: str = None, end_da
     node_of = lambda w: owners.get(w, w) if is_transit(w) else w
     stage_of = lambda w: _stage_general(w, (whs.get(w) or frappe._dict()).warehouse_type)
 
-    icond, p = _item_filter_sql(item_code, item_group, item_name, "sle.item_code")
+    icond, p = _item_filter_sql(item_code, item_group, item_name, "sle.item_code", excluir)
     p.update({"company": company, "end": end})
     if _codes is not None:
         # Universo fijo de códigos (informe «Códigos Nuevos»).
@@ -1638,8 +1665,9 @@ def get_documentos_celda(report: str, item_code: str, campo: str, company: str =
 # compañía) dentro del rango, sin historia anterior que reconstruir.
 # ---------------------------------------------------------------------------
 
-def _codigos_nacidos(company: str, start, end, item_code=None, item_group=None, item_name=None) -> dict:
-    icond, p = _item_filter_sql(item_code, item_group, item_name, "x.item_code")
+def _codigos_nacidos(company: str, start, end, item_code=None, item_group=None, item_name=None,
+                     excluir=None) -> dict:
+    icond, p = _item_filter_sql(item_code, item_group, item_name, "x.item_code", excluir)
     p.update({"company": company, "start": start, "end": end})
     rows = frappe.db.sql(
         f"""
@@ -1663,7 +1691,8 @@ def _codigos_nacidos(company: str, start, end, item_code=None, item_group=None, 
 @frappe.whitelist()
 def get_codigos_nuevos(company: str = None, start_date: str = None, end_date: str = None,
                        item_code: str = None, item_group: str = None, item_name: str = None,
-                       warehouse=None, vista: str = "codigo", conteo=None, conteo_guardado: str = None) -> dict:
+                       warehouse=None, vista: str = "codigo", conteo=None, conteo_guardado: str = None,
+                       excluir=None) -> dict:
     company = _guard(company)
     end = getdate(end_date or frappe.utils.today())
     if not start_date:
@@ -1683,7 +1712,7 @@ def get_codigos_nuevos(company: str = None, start_date: str = None, end_date: st
         _check_warehouse(company, conteo_info["warehouse"])
     start, corte = _inicio(company, getdate(start_date))
     _check_periodo(start, end, corte)
-    nacidos = _codigos_nacidos(company, start, end, item_code, item_group, item_name)
+    nacidos = _codigos_nacidos(company, start, end, item_code, item_group, item_name, excluir)
     total_codigos = frappe.db.sql(
         """SELECT COUNT(DISTINCT item_code) FROM `tabStock Ledger Entry`
            WHERE is_cancelled = 0 AND company = %(c)s AND posting_date <= %(e)s""", {"c": company, "e": end})[0][0]
