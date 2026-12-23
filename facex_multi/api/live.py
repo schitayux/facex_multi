@@ -527,18 +527,32 @@ def item_escaneado(txt: str, bodega: str = None, price_list: str = None, company
     return _info_item(item_code, bodega, price_list)
 
 
+def _items_de_compania(items_json, company) -> list:
+    """Ítems pedidos que existen y son de la compañía (o sin compañía)."""
+    items = [i for i in (frappe.parse_json(items_json) or []) if i and isinstance(i, str)]
+    if not items:
+        return []
+    de = {r.name: r.bfel_company for r in frappe.get_all(
+        "Item", filters={"name": ["in", items]}, fields=["name", "bfel_company"])}
+    return [i for i in items if i in de and (not de[i] or de[i] == company)]
+
+
 @frappe.whitelist()
-def info_items(items_json: str, bodega: str = None, price_list: str = None) -> dict:
+def info_items(items_json: str, bodega: str = None, price_list: str = None, company: str = None) -> dict:
     """Nombre, foto, stock en la bodega y precio de los ítems de la sesión."""
-    items = frappe.parse_json(items_json) or []
-    return {i: _info_item(i, bodega, price_list) for i in items if i and frappe.db.exists("Item", i)}
+    company = _company(company)
+    _require(company, "live_acceso")
+    if bodega and frappe.get_cached_value("Warehouse", bodega, "company") != company:
+        bodega = None
+    return {i: _info_item(i, bodega, price_list) for i in _items_de_compania(items_json, company)}
 
 
 @frappe.whitelist()
-def precios_items(items_json: str, price_list: str) -> dict:
+def precios_items(items_json: str, price_list: str, company: str = None) -> dict:
     """Precio de cada ítem en la lista (para mostrar el precio del conjunto al armar la sesión)."""
-    items = frappe.parse_json(items_json) or []
-    return {i: _precio(i, price_list) for i in items if i}
+    company = _company(company)
+    _require(company, "live_acceso")
+    return {i: _precio(i, price_list) for i in _items_de_compania(items_json, company)}
 
 
 # ---------------------------------------------------------------------------

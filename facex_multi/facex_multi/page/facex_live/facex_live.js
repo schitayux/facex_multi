@@ -543,7 +543,7 @@ class FacexLive {
 		if (!items.length) { this.paint_info(); return done && done(); }
 		frappe.call({
 			method: "facex_multi.api.live.info_items",
-			args: { items_json: JSON.stringify(items), bodega: this.ctl.bodega.get_value(), price_list: this.ctl.lista.get_value() },
+			args: { items_json: JSON.stringify(items), bodega: this.ctl.bodega.get_value(), price_list: this.ctl.lista.get_value(), company: this.ctx.company },
 			callback: (r) => {
 				const antes = Object.keys(this.form.info).length;
 				Object.assign(this.form.info, r.message || {});

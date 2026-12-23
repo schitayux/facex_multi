@@ -3888,7 +3888,7 @@ class EFastSalePage {
 							}
 
 							const row_html = `
-								<tr class="ef-tr-interactive" data-name="${inv.name}" data-customer="${inv.customer}">
+								<tr class="ef-tr-interactive" data-name="${_esc(inv.name)}" data-customer="${_esc(inv.customer)}">
 									<td class="ef-td"><a class="ef-inv-link" href="#" style="color:var(--ef-primary); font-weight:700; text-decoration:underline;">${inv.name}</a></td>
 									<td class="ef-td"><a class="ef-cust-link" href="#" style="color:var(--ef-primary); font-weight:500; text-decoration:underline;">${_esc(inv.customer_name || inv.customer)}</a></td>
 									<td class="ef-td">${inv.posting_date}</td>
@@ -3935,7 +3935,7 @@ class EFastSalePage {
 							const item_html = `
 								<div class="ef-item-progress" style="display:flex; flex-direction:column; gap:4px;">
 									<div style="display:flex; justify-content:space-between; font-size:11px;">
-										<span style="font-weight:600; color:var(--ef-text); max-width:200px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" title="${item.item_name}">${item.item_name}</span>
+										<span style="font-weight:600; color:var(--ef-text); max-width:200px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" title="${_esc(item.item_name)}">${_esc(item.item_name)}</span>
 										<span style="font-family:monospace; font-weight:700; color:var(--ef-primary);">${format_currency(item.amount, _FX_BASE)}</span>
 									</div>
 									<div style="background:#e2e8f0; height:6px; border-radius:3px; overflow:hidden; width:100%;">
@@ -11015,7 +11015,7 @@ body.facex-fullscreen-mode .ef-main-layout {
 						const $btn = dlg.get_primary_btn ? dlg.get_primary_btn() : dlg.$wrapper.find(".modal-footer .btn-primary");
 						$btn.prop("disabled", true);
 					}
-					frappe.show_alert({ message: `Cargado: <strong>${c.customer_name}</strong>`, indicator: "blue" });
+					frappe.show_alert({ message: `Cargado: <strong>${_esc(c.customer_name)}</strong>`, indicator: "blue" });
 				}
 			},
 		});
@@ -11049,7 +11049,7 @@ body.facex-fullscreen-mode .ef-main-layout {
 			callback: (r) => {
 				if (!r.exc && r.message) {
 					const res = r.message;
-					frappe.show_alert({ message: `Cliente guardado: <strong>${res.customer_name}</strong>`, indicator: "green" });
+					frappe.show_alert({ message: `Cliente guardado: <strong>${_esc(res.customer_name)}</strong>`, indicator: "green" });
 					dlg.hide();
 					if (this.controls.customer) {
 						this.controls.customer.set_value(res.name);
@@ -12890,7 +12890,7 @@ body.facex-fullscreen-mode .ef-main-layout {
 				$tbody.append(`
 					<tr>
 						<td class="ef-td" style="font-weight:600;">${p.item_code}</td>
-						<td class="ef-td">${p.item_name}</td>
+						<td class="ef-td">${_esc(p.item_name)}</td>
 						<td class="ef-td ef-td-num" style="font-family:monospace;">${_fmt(p.total_qty)}</td>
 						<td class="ef-td ef-td-num" style="font-family:monospace;">${_fmtCurrency(p.avg_rate, _FX_BASE)}</td>
 						<td class="ef-td ef-td-num" style="font-family:monospace; font-weight:700;">${_fmtCurrency(p.total_amount, _FX_BASE)}</td>
@@ -13226,7 +13226,7 @@ body.facex-fullscreen-mode .ef-main-layout {
 						<td class="ef-td"><a class="ef-inv-load-link" title="Clic: abrir aquí · Ctrl+clic: abrir en pestaña nueva" href="/app/facex?invoice=${encodeURIComponent(pay.invoice)}" data-name="${pay.invoice}" style="color:var(--ef-primary); font-weight:700; text-decoration:underline; cursor:pointer;">${pay.invoice}</a>${_peekBtn(pay.invoice)}</td>
 						<td class="ef-td">${_esc(pay.customer_name || pay.customer)}</td>
 						<td class="ef-td" style="font-weight:600;">${pay.payment_method}</td>
-						<td class="ef-td" style="font-family:monospace; font-size:11px;">${pay.reference || '—'}</td>
+						<td class="ef-td" style="font-family:monospace; font-size:11px;">${_esc(pay.reference || '—')}</td>
 						<td class="ef-td ef-td-num" style="font-family:monospace; font-weight:700; color:var(--ef-success);">${_fmtCurrency(pay.amount, _FX_BASE)}${_fxOrig({ currency: pay.moneda_pago, m: pay.monto_recibido }, "m")}</td>
 						<td class="ef-td" style="text-align:center;">
 							<button class="ef-btn ef-btn-sm ef-btn-secondary ef-rep-print-receipt" data-name="${pay.invoice}" data-company="${pay.company || ""}" style="padding:2px 8px; font-size:10px; font-weight:600;">Imprimir Recibo</button>
@@ -14601,7 +14601,7 @@ body.facex-fullscreen-mode .ef-main-layout {
 				<div class="print-header">
 					<h2>Estado de Cuenta de Clientes</h2>
 					<div class="meta-info">
-						<div><strong>Cliente:</strong> ${sum.customer_name || ""}</div>
+						<div><strong>Cliente:</strong> ${_esc(sum.customer_name)}</div>
 						<div><strong>Fecha Emisión:</strong> ${frappe.datetime.get_today()}</div>
 						<div><strong>Compañía:</strong> ${this.doc.company || this.defaults.company || ""}</div>
 					</div>
@@ -16230,6 +16230,12 @@ body.facex-fullscreen-mode .ef-main-layout {
 		const st = this._ml[kind];
 		if (!st) return;
 		const p = cfg.p;
+		// Sin permiso no se consulta: el servidor lo rechazaría (403) en cada carga del Clásico.
+		const flag = { supp: "puede_compras", lm: "gestiona_listas_materiales" }[kind];
+		if (flag && !(this.perms || {})[flag]) {
+			this.$body.find(`#ef-maint-${p}-search-status`).text("Sin permiso para consultar.");
+			return;
+		}
 		const txt = (this.$body.find(`#ef-maint-${p}-search`).val() || "").trim();
 		const field = this.$body.find(`#ef-maint-${p}-search-field`).val() || "texto";
 		const seq = ++st.seq;
@@ -18897,7 +18903,7 @@ body.facex-fullscreen-mode .ef-main-layout {
 			freeze: true, freeze_message: "Guardando proveedor...",
 			callback: (r) => {
 				if (!r.exc && r.message) {
-					frappe.show_alert({ message: `Proveedor <strong>${r.message.supplier_name}</strong> guardado.`, indicator: "green" });
+					frappe.show_alert({ message: `Proveedor <strong>${_esc(r.message.supplier_name)}</strong> guardado.`, indicator: "green" });
 					this._clear_maint_supp_form();
 					if (another) this._set_maint_supp_form_mode("create");
 					else if (r.message.name) this._load_maint_supp_form(r.message.name);

@@ -328,8 +328,8 @@ class FacexSICarga {
 				if (!r.message || !r.message.length) { $ac.hide(); return; }
 				r.message.forEach((item) => {
 					$ac.append(
-						`<div data-value="${item.name}" data-label="${item.item_name}">
-              <strong>${item.item_name}</strong> <span style="color:#999;font-size:11px;">(${item.name})</span>
+						`<div data-value="${frappe.utils.escape_html(item.name)}" data-label="${frappe.utils.escape_html(item.item_name || "")}">
+              <strong>${frappe.utils.escape_html(item.item_name || "")}</strong> <span style="color:#999;font-size:11px;">(${frappe.utils.escape_html(item.name)})</span>
             </div>`
 					);
 				});
@@ -454,7 +454,7 @@ class FacexSICarga {
   </td>
   <td>${row.id_receptor || ""}</td>
   <td>
-    <span class="si-editable" data-field="customer" data-idx="${idx}" style="max-width:160px;overflow:hidden;text-overflow:ellipsis;display:inline-block;" title="${row.customer_name || ''}">${row.customer || row.customer_name || "—"}</span>
+    <span class="si-editable" data-field="customer" data-idx="${idx}" style="max-width:160px;overflow:hidden;text-overflow:ellipsis;display:inline-block;" title="${frappe.utils.escape_html(row.customer_name || '')}">${frappe.utils.escape_html(row.customer || row.customer_name || "—")}</span>
   </td>
   <td style="text-align:right;">${this._fmt_money(row.gran_total, row.currency)}</td>
   <td style="text-align:right;">${row.tiene_iva ? this._fmt_money(row.iva_monto, row.currency) : "—"}</td>
