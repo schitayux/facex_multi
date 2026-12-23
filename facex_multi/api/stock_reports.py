@@ -257,6 +257,14 @@ def _parear_anulaciones(canceladas: list, corte=None) -> dict:
     return out
 
 
+# Campos por movimiento que usa la pantalla del Kardex (facex_inventario.js, _kardex_cols).
+_KARDEX_CAMPOS = (
+    "voucher_type", "voucher_no", "posting_date", "movement_type_label", "is_transfer", "is_cancelled",
+    "qty_in", "qty_out", "balance_qty", "counterpart", "valuation_rate", "value_moved", "balance_value",
+    "group_key",
+)
+
+
 @frappe.whitelist()
 def get_kardex(
     company: str = None,
@@ -276,9 +284,8 @@ def get_kardex(
     Conciliación de Inventario, etc.) — se lee de Stock Ledger Entry, la fuente
     única y voucher-agnóstica de ERPNext, no solo lo creado por este módulo.
 
-    'Cuenta Contable' y 'Comentario' solo se resuelven para Stock Entry (de
-    donde este módulo captura esos datos); para otros orígenes quedan vacíos —
-    no hay un campo equivalente genérico entre todos los tipos de documento.
+    Cada movimiento lleva solo los campos de _KARDEX_CAMPOS: los que usa la
+    pantalla. Con miles de filas, lo demás solo hacía más pesada la descarga.
 
     'Valor Acumulado' es una corrida (running total) en orden cronológico
     ascendente: Entradas suman, Salidas restan, Transferencias NO afectan
@@ -349,15 +356,13 @@ def get_kardex(
         SELECT
             sle.name AS sle_name, sle.voucher_type, sle.voucher_no, sle.voucher_detail_no,
             sle.posting_date, sle.item_code, i.item_name, sle.owner,
-            sle.actual_qty, sle.stock_uom, sle.warehouse, sle.company, sle.valuation_rate,
+            sle.actual_qty, sle.stock_uom, sle.warehouse, sle.valuation_rate,
             sle.stock_value_difference, sle.is_cancelled, sle.creation AS sle_creation,
             sle.posting_datetime,
-            w.bfel_establecimiento,
-            sed.expense_account, sed.s_warehouse AS sed_source, sed.t_warehouse AS sed_target,
+            sed.s_warehouse AS sed_source, sed.t_warehouse AS sed_target,
             se.purpose AS se_purpose, se.remarks AS se_remarks
         FROM `tabStock Ledger Entry` sle
         LEFT JOIN `tabItem` i ON i.name = sle.item_code
-        LEFT JOIN `tabWarehouse` w ON w.name = sle.warehouse
         LEFT JOIN `tabStock Entry` se ON se.name = sle.voucher_no AND sle.voucher_type = 'Stock Entry'
         LEFT JOIN `tabStock Entry Detail` sed ON sed.name = sle.voucher_detail_no AND sle.voucher_type = 'Stock Entry'
         WHERE {scope_sql}
@@ -386,7 +391,8 @@ def get_kardex(
         elif not (f_desde <= getdate(r.posting_date) <= f_hasta):
             continue
         raw.append(r)
-    raw.sort(key=lambda x: (getdate(x.posting_date), x.posting_datetime, x.sle_creation))
+    # posting_date ya es fecha (viene de la base o de _parear_anulaciones).
+    raw.sort(key=lambda x: (x.posting_date, x.posting_datetime, x.sle_creation))
     # Saldo inicial: lo anulado otro día ya contaba antes de «Desde» si su
     # original o su reverso caen antes.
     for r in canceladas:
@@ -548,6 +554,7 @@ def get_kardex(
         _strip_cost_fields(group_list, ("opening_value", "closing_value", "in_value", "out_value"))
         for k in ("opening_value", "closing_value", "in_value", "out_value"):
             summary[k] = None
+    rows = [{c: r.get(c) for c in _KARDEX_CAMPOS} for r in rows]
 
     return {
         "from_date": str(from_date), "to_date": str(to_date),

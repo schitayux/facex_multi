@@ -712,13 +712,22 @@ def get_all_prices(price_list: str, txt: str = None, codigo: str = None, grupo: 
     # Obtener moneda de la lista de precios
     currency = frappe.db.get_value("Price List", price_list, "currency") or "GTQ"
 
+    # Todos los precios en una consulta; con varios por producto vale el más
+    # reciente (el mismo que devolvía frappe.db.get_value).
+    precios = {}
+    if items:
+        for p in frappe.get_all(
+            "Item Price",
+            filters={"item_code": ["in", [it["name"] for it in items]], "price_list": price_list},
+            fields=["item_code", "price_list_rate"],
+            order_by="creation desc",
+            limit_page_length=0,
+        ):
+            precios.setdefault(p.item_code.lower(), p.price_list_rate)
+
     res = []
     for it in items:
-        price = frappe.db.get_value(
-            "Item Price",
-            {"item_code": it["name"], "price_list": price_list},
-            "price_list_rate"
-        ) or 0.0
+        price = precios.get(it["name"].lower()) or 0.0
         res.append({
             "item_code": it["name"],
             "item_name": it["item_name"],
